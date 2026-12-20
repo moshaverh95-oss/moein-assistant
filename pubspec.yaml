@@ -1,0 +1,33 @@
+name: moein_assistant
+description: MOEIN personal assistant - offline-first Android MVP.
+publish_to: 'none'
+version: 0.3.0+3
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  sqflite: ^2.4.1
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^9.2.4
+  cryptography: ^2.7.0
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.2.2
+  intl: ^0.20.2
+  http: ^1.2.2
+  shamsi_date: ^1.0.2
+  file_picker: ^8.1.7
+  share_plus: ^10.1.4
+  local_auth: ^2.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

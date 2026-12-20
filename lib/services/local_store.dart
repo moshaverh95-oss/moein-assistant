@@ -1,0 +1,107 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+class VaultEntry {
+  const VaultEntry({required this.id, required this.title, required this.body, required this.createdAt});
+  final int id;
+  final String title;
+  final String body;
+  final DateTime createdAt;
+}
+
+class MoeinTask {
+  const MoeinTask({required this.id, required this.title, required this.done, required this.createdAt});
+  final int id;
+  final String title;
+  final bool done;
+  final DateTime createdAt;
+}
+
+class MoeinLetter {
+  const MoeinLetter({required this.id, required this.number, required this.title, required this.category, required this.createdAt});
+  final int id;
+  final String number;
+  final String title;
+  final String category;
+  final DateTime createdAt;
+}
+
+class LocalStore {
+  LocalStore._();
+  static final LocalStore instance = LocalStore._();
+  static const _storage = FlutterSecureStorage();
+  static const _keyName = 'moein_vault_aes_key_v1';
+  final _cipher = AesGcm.with256bits();
+  Database? _db;
+  SecretKey? _key;
+
+  Future<void> initialize() async {
+    if (_db != null) return;
+    final dbPath = await getDatabasesPath();
+    _db = await openDatabase(p.join(dbPath, 'moein_local.db'), version: 2,
+      onCreate: (db, version) async {
+        await db.execute('''CREATE TABLE vault_items (id INTEGER PRIMARY KEY AUTOINCREMENT, title_cipher TEXT NOT NULL, title_nonce TEXT NOT NULL, title_mac TEXT NOT NULL, body_cipher TEXT NOT NULL, body_nonce TEXT NOT NULL, body_mac TEXT NOT NULL, created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
+        await db.execute('''CREATE TABLE letters (id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)''');
+        await db.execute('CREATE INDEX idx_letters_number ON letters(number)');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)''');
+          await db.execute('''CREATE TABLE letters (id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)''');
+          await db.execute('CREATE INDEX idx_letters_number ON letters(number)');
+        }
+      });
+    await _loadOrCreateKey();
+  }
+
+  Future<void> _loadOrCreateKey() async {
+    final existing = await _storage.read(key: _keyName);
+    if (existing != null) { _key = SecretKey(base64Decode(existing)); return; }
+    final random = Random.secure();
+    final bytes = List<int>.generate(32, (_) => random.nextInt(256));
+    await _storage.write(key: _keyName, value: base64Encode(bytes));
+    _key = SecretKey(bytes);
+  }
+
+  Future<Map<String, String>> _encrypt(String value) async {
+    final box = await _cipher.encrypt(utf8.encode(value), secretKey: _key!);
+    return {'cipher': base64Encode(box.cipherText), 'nonce': base64Encode(box.nonce), 'mac': base64Encode(box.mac.bytes)};
+  }
+
+  Future<String> _decrypt(Map<String, Object?> row, String prefix) async {
+    final box = SecretBox(base64Decode(row['${prefix}_cipher']! as String), nonce: base64Decode(row['${prefix}_nonce']! as String), mac: Mac(base64Decode(row['${prefix}_mac']! as String)));
+    return utf8.decode(await _cipher.decrypt(box, secretKey: _key!));
+  }
+
+  Future<int> saveVaultEntry({required String title, required String body}) async {
+    await initialize(); final t = await _encrypt(title); final b = await _encrypt(body);
+    return _db!.insert('vault_items', {'title_cipher': t['cipher'], 'title_nonce': t['nonce'], 'title_mac': t['mac'], 'body_cipher': b['cipher'], 'body_nonce': b['nonce'], 'body_mac': b['mac'], 'created_at': DateTime.now().toUtc().toIso8601String()});
+  }
+
+  Future<List<VaultEntry>> searchVault(String query) async {
+    await initialize(); final rows = await _db!.query('vault_items', orderBy: 'created_at DESC');
+    final result = <VaultEntry>[]; final needle = query.trim().toLowerCase();
+    for (final row in rows) {
+      final title = await _decrypt(row, 'title'); final body = await _decrypt(row, 'body');
+      if (needle.isEmpty || title.toLowerCase().contains(needle) || body.toLowerCase().contains(needle)) {
+        result.add(VaultEntry(id: row['id']! as int, title: title, body: body, createdAt: DateTime.parse(row['created_at']! as String).toLocal()));
+      }
+    }
+    return result;
+  }
+  Future<void> deleteVaultEntry(int id) async { await initialize(); await _db!.delete('vault_items', where: 'id = ?', whereArgs: [id]); }
+
+  Future<int> addTask(String title) async { await initialize(); return _db!.insert('tasks', {'title': title, 'done': 0, 'created_at': DateTime.now().toUtc().toIso8601String()}); }
+  Future<List<MoeinTask>> getTasks() async { await initialize(); final rows = await _db!.query('tasks', orderBy: 'done ASC, created_at DESC'); return rows.map((r) => MoeinTask(id: r['id'] as int, title: r['title'] as String, done: (r['done'] as int) == 1, createdAt: DateTime.parse(r['created_at'] as String))).toList(); }
+  Future<void> setTaskDone(int id, bool done) async { await initialize(); await _db!.update('tasks', {'done': done ? 1 : 0}, where: 'id = ?', whereArgs: [id]); }
+  Future<void> deleteTask(int id) async { await initialize(); await _db!.delete('tasks', where: 'id = ?', whereArgs: [id]); }
+
+  Future<int> addLetter({required String number, required String title, required String category}) async { await initialize(); return _db!.insert('letters', {'number': number, 'title': title, 'category': category, 'created_at': DateTime.now().toUtc().toIso8601String()}); }
+  Future<List<MoeinLetter>> searchLetters(String query) async { await initialize(); final q = query.trim(); final rows = await _db!.query('letters', where: q.isEmpty ? null : 'number LIKE ? OR title LIKE ? OR category LIKE ?', whereArgs: q.isEmpty ? null : ['%$q%', '%$q%', '%$q%'], orderBy: 'created_at DESC'); return rows.map((r) => MoeinLetter(id: r['id'] as int, number: r['number'] as String, title: r['title'] as String, category: r['category'] as String, createdAt: DateTime.parse(r['created_at'] as String))).toList(); }
+}
