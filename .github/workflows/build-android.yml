@@ -45,6 +45,26 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name=moein_assistant .
 
+      - name: Set Android compile SDK to 36
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          candidates = [Path('android/app/build.gradle.kts'), Path('android/app/build.gradle')]
+          found = False
+          for p in candidates:
+              if not p.exists():
+                  continue
+              s = p.read_text()
+              updated = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+              updated = updated.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
+              if updated != s:
+                  p.write_text(updated)
+                  found = True
+          if not found:
+              raise SystemExit('Could not locate Flutter compileSdk setting in generated Android Gradle files')
+          PY
+
       - name: Configure Android permissions and app label
         shell: bash
         run: |
