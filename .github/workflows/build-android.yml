@@ -95,7 +95,7 @@ jobs:
           permission_block = '''\n    <uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n'''
           if 'android.permission.INTERNET' not in s:
               s = s.replace('<application', permission_block + '\n    <application', 1)
-          query_block = '''\n    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n    </queries>\n'''
+          query_block = '''\n    <queries>\n        <intent>\n            <action android:name="android.speech.RecognitionService" />\n        </intent>\n        <intent>\n            <action android:name="android.intent.action.TTS_SERVICE" />\n        </intent>\n    </queries>\n'''
           if '<queries>' not in s:
               s = s.replace('<application', query_block + '\n    <application', 1)
           s = s.replace('android:label="moein_assistant"', 'android:label="MOEIN ASSISTANT"')
