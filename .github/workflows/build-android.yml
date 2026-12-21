@@ -80,7 +80,6 @@ jobs:
                       println("MOEIN: enforced compileSdk 36 for " + project.path)
                   }
               }
-              }
           }
           """)
           print(f'Installed Gradle SDK override: {init_script}')
