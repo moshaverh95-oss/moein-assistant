@@ -72,10 +72,7 @@ class _ChatPageState extends State<ChatPage> {
   @override void initState() { super.initState(); _initSpeech(); _initTts(); }
   Future<void> _initTts() async {
     try {
-      await _tts.awaitSpeakCompletion(true);
-      await _tts.setLanguage('fa-IR');
-      await _tts.setSpeechRate(0.46);
-      await _tts.setVolume(1.0);
+      await _configurePersianTts(_tts);
       if (mounted) setState(() { _ttsReady = true; _voiceError = null; });
     } catch (e) {
       if (mounted) setState(() { _ttsReady = false; _voiceError = e.toString(); });
@@ -336,6 +333,48 @@ class _LettersTabState extends State<LettersTab> {
   @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: TextField(controller: _search, onChanged: (_) => _load(), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع...', border: OutlineInputBorder()))), IconButton.filled(onPressed: _add, icon: const Icon(Icons.add))])), Expanded(child: _letters.isEmpty ? const Center(child: Text('نامه‌ای ثبت نشده است.')) : ListView(children: _letters.map((l) => Card(child: ListTile(leading: const Icon(Icons.description_outlined), title: Text('${l.number} · ${l.title}'), subtitle: Text(l.category)))).toList()))]);
 }
 
+// Never silently fall back to an English voice. Require an installed Persian voice.
+Future<void> _configurePersianTts(FlutterTts tts) async {
+  await tts.awaitSpeakCompletion(true);
+  await tts.setSpeechRate(0.42);
+  await tts.setVolume(1.0);
+
+  final dynamic rawVoices = await tts.getVoices;
+  final voices = rawVoices is List ? rawVoices : const [];
+  Map<dynamic, dynamic>? persianVoice;
+  for (final item in voices) {
+    if (item is Map && (item['locale']?.toString().toLowerCase().startsWith('fa') ?? false)) {
+      persianVoice = item;
+      break;
+    }
+  }
+
+  if (persianVoice != null) {
+    final name = persianVoice['name']?.toString();
+    final locale = persianVoice['locale']?.toString();
+    if (name != null && name.isNotEmpty && locale != null && locale.isNotEmpty) {
+      final selected = await tts.setVoice({'name': name, 'locale': locale});
+      if (selected != 1) {
+        throw Exception('صدای فارسی شناسایی شد اما انتخاب آن ناموفق بود. موتور گفتار گوشی را بررسی کن.');
+      }
+      return;
+    }
+  }
+
+  final installed = await tts.isLanguageInstalled('fa-IR');
+  if (installed != true) {
+    throw Exception('صدای فارسی روی گوشی نصب نیست. از تنظیمات گوشی وارد مدیریت عمومی ← تبدیل متن به گفتار شو، موتور Google یا Samsung را انتخاب کن و داده زبان فارسی را نصب کن؛ سپس برنامه را دوباره باز کن.');
+  }
+  final available = await tts.isLanguageAvailable('fa-IR');
+  if (available != true) {
+    throw Exception('موتور گفتار گوشی زبان فارسی را پشتیبانی نمی‌کند. موتور گفتار دیگری که صدای فارسی دارد نصب و انتخاب کن.');
+  }
+  final selected = await tts.setLanguage('fa-IR');
+  if (selected != 1) {
+    throw Exception('انتخاب زبان فارسی ناموفق بود (کد: $selected). صدای فارسی موتور گفتار نصب یا فعال نیست.');
+  }
+}
+
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
@@ -345,13 +384,28 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
     try {
-      await _voiceTest.awaitSpeakCompletion(true);
-      await _voiceTest.setLanguage('fa-IR');
-      await _voiceTest.setSpeechRate(0.46);
-      await _voiceTest.setVolume(1.0);
-      await _voiceTest.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
+      await _configurePersianTts(_voiceTest);
+      var started = false;
+      _voiceTest.setStartHandler(() { started = true; });
+      _voiceTest.setErrorHandler((message) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('موتور گفتار خطا داد: $message')),
+        );
+      });
+      final result = await _voiceTest.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
+      if (result != 1) {
+        throw Exception('موتور گفتار درخواست پخش را نپذیرفت (کد: $result).');
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(started ? 'پخش صدای فارسی آغاز شد.' : 'درخواست پخش ارسال شد؛ اگر صدا شنیده نمی‌شود، صدای رسانه و موتور گفتار گوشی را بررسی کن.'),
+        ));
+      }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('صدای فارسی در دستگاه آماده نیست: $e')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 7),
+        content: Text(e.toString().replaceFirst('Exception: ', '')),
+      ));
     } finally {
       if (mounted) setState(() => _testingVoice = false);
     }
