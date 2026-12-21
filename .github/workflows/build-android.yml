@@ -164,6 +164,24 @@ jobs:
           print('Configured private MOEIN release signing.')
           PY
 
+      - name: Download and verify offline Persian Gyro voice model
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/tts
+          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fa_IR-gyro-medium.tar.bz2"
+          curl --fail --location --retry 4 --retry-delay 2 "$MODEL_URL" -o /tmp/moein-persian-gyro.tar.bz2
+          tar -xjf /tmp/moein-persian-gyro.tar.bz2 -C assets/tts
+          MODEL_DIR="assets/tts/vits-piper-fa_IR-gyro-medium"
+          test -s "$MODEL_DIR/fa_IR-gyro-medium.onnx"
+          test -s "$MODEL_DIR/tokens.txt"
+          test -d "$MODEL_DIR/espeak-ng-data"
+          test "$(stat -c%s "$MODEL_DIR/fa_IR-gyro-medium.onnx")" -gt 10000000
+          echo "Verified Persian Gyro ONNX model and eSpeak data:"
+          du -sh "$MODEL_DIR"
+          find "$MODEL_DIR" -maxdepth 1 -type f -printf '%f %s bytes\n'
+          rm -f /tmp/moein-persian-gyro.tar.bz2
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
