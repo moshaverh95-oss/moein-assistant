@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import 'services/ai_service.dart';
 import 'services/local_store.dart';
+import 'services/persian_tts_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -64,7 +64,7 @@ class DashboardPage extends StatelessWidget {
 
 class ChatPage extends StatefulWidget { const ChatPage({super.key}); @override State<ChatPage> createState() => _ChatPageState(); }
 class _ChatPageState extends State<ChatPage> {
-  final _input = TextEditingController(); final _speech = stt.SpeechToText(); final _tts = FlutterTts();
+  final _input = TextEditingController(); final _speech = stt.SpeechToText();
   final List<Map<String, String>> _history = []; final List<_ChatLine> _lines = [];
   bool _busy = false, _listening = false, _askedToSave = false, _speechReady = false;
   bool _ttsReady = false;
@@ -72,7 +72,7 @@ class _ChatPageState extends State<ChatPage> {
   @override void initState() { super.initState(); _initSpeech(); _initTts(); }
   Future<void> _initTts() async {
     try {
-      await _configurePersianTts(_tts);
+      await PersianTtsService.instance.initialize();
       if (mounted) setState(() { _ttsReady = true; _voiceError = null; });
     } catch (e) {
       if (mounted) setState(() { _ttsReady = false; _voiceError = e.toString(); });
@@ -102,7 +102,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
   }
-  @override void dispose() { _input.dispose(); _speech.stop(); _tts.stop(); super.dispose(); }
+  @override void dispose() { _input.dispose(); _speech.stop(); super.dispose(); }
   Future<void> _listen() async {
     if (!_speechReady) { await _initSpeech(); }
     if (!_speechReady) { _notice('تشخیص گفتار در این دستگاه در دسترس نیست یا مجوز میکروفون داده نشده است.'); return; }
@@ -120,12 +120,12 @@ class _ChatPageState extends State<ChatPage> {
       setState(() { _lines.add(_ChatLine(answer, false)); _history.add({'role': 'assistant', 'content': answer}); });
       if (_ttsReady) {
         try {
-          await _tts.speak(answer);
+          await PersianTtsService.instance.speak(answer);
         } catch (e) {
           if (mounted) _notice('پاسخ متنی آماده است، اما پخش صدای فارسی ناموفق بود: $e');
         }
       } else if (_voiceError != null && mounted) {
-        _notice('صدای فارسی آماده نیست. در تنظیمات، صدای دستگاه را آزمایش کن.');
+        _notice(_voiceError == null ? 'موتور صدای فارسی هنوز آماده نیست.' : 'موتور صدای فارسی آماده نشد: $_voiceError');
       }
     } catch (e) { if (mounted) { final msg = 'ارتباط با هوش مصنوعی برقرار نشد: $e'; setState(() => _lines.add(_ChatLine(msg, false))); } }
     finally { if (mounted) { setState(() => _busy = false); if (!_askedToSave) { _askedToSave = true; WidgetsBinding.instance.addPostFrameCallback((_) => _askToSave()); } } }
@@ -333,72 +333,18 @@ class _LettersTabState extends State<LettersTab> {
   @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: TextField(controller: _search, onChanged: (_) => _load(), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع...', border: OutlineInputBorder()))), IconButton.filled(onPressed: _add, icon: const Icon(Icons.add))])), Expanded(child: _letters.isEmpty ? const Center(child: Text('نامه‌ای ثبت نشده است.')) : ListView(children: _letters.map((l) => Card(child: ListTile(leading: const Icon(Icons.description_outlined), title: Text('${l.number} · ${l.title}'), subtitle: Text(l.category)))).toList()))]);
 }
 
-// Never silently fall back to an English voice. Require an installed Persian voice.
-Future<void> _configurePersianTts(FlutterTts tts) async {
-  await tts.awaitSpeakCompletion(true);
-  await tts.setSpeechRate(0.42);
-  await tts.setVolume(1.0);
-
-  final dynamic rawVoices = await tts.getVoices;
-  final voices = rawVoices is List ? rawVoices : const [];
-  Map<dynamic, dynamic>? persianVoice;
-  for (final item in voices) {
-    if (item is Map && (item['locale']?.toString().toLowerCase().startsWith('fa') ?? false)) {
-      persianVoice = item;
-      break;
-    }
-  }
-
-  if (persianVoice != null) {
-    final name = persianVoice['name']?.toString();
-    final locale = persianVoice['locale']?.toString();
-    if (name != null && name.isNotEmpty && locale != null && locale.isNotEmpty) {
-      final selected = await tts.setVoice({'name': name, 'locale': locale});
-      if (selected != 1) {
-        throw Exception('صدای فارسی شناسایی شد اما انتخاب آن ناموفق بود. موتور گفتار گوشی را بررسی کن.');
-      }
-      return;
-    }
-  }
-
-  final installed = await tts.isLanguageInstalled('fa-IR');
-  if (installed != true) {
-    throw Exception('صدای فارسی روی گوشی نصب نیست. از تنظیمات گوشی وارد مدیریت عمومی ← تبدیل متن به گفتار شو، موتور Google یا Samsung را انتخاب کن و داده زبان فارسی را نصب کن؛ سپس برنامه را دوباره باز کن.');
-  }
-  final available = await tts.isLanguageAvailable('fa-IR');
-  if (available != true) {
-    throw Exception('موتور گفتار گوشی زبان فارسی را پشتیبانی نمی‌کند. موتور گفتار دیگری که صدای فارسی دارد نصب و انتخاب کن.');
-  }
-  final selected = await tts.setLanguage('fa-IR');
-  if (selected != 1) {
-    throw Exception('انتخاب زبان فارسی ناموفق بود (کد: $selected). صدای فارسی موتور گفتار نصب یا فعال نیست.');
-  }
-}
-
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
-  final FlutterTts _voiceTest = FlutterTts();
   bool _configured = false, _loading = true, _testingVoice = false;
   Future<void> _testVoice() async {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
     try {
-      await _configurePersianTts(_voiceTest);
-      var started = false;
-      _voiceTest.setStartHandler(() { started = true; });
-      _voiceTest.setErrorHandler((message) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('موتور گفتار خطا داد: $message')),
-        );
-      });
-      final result = await _voiceTest.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
-      if (result != 1) {
-        throw Exception('موتور گفتار درخواست پخش را نپذیرفت (کد: $result).');
-      }
+      await PersianTtsService.instance.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(started ? 'پخش صدای فارسی آغاز شد.' : 'درخواست پخش ارسال شد؛ اگر صدا شنیده نمی‌شود، صدای رسانه و موتور گفتار گوشی را بررسی کن.'),
+          content: const Text('صدای فارسی معین با موتور مستقل و آفلاین پخش شد.'),
         ));
       }
     } catch (e) {
@@ -411,7 +357,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
   @override void initState() { super.initState(); _load(); }
-  @override void dispose() { _key.dispose(); _voiceTest.stop(); super.dispose(); }
+  @override void dispose() { _key.dispose(); super.dispose(); }
   Future<void> _load() async { final x = await AiService.instance.isConfigured(); if (mounted) setState(() { _configured = x; _loading = false; }); }
   Future<void> _save() async { if (_key.text.trim().isEmpty) return; await AiService.instance.saveApiKey(_key.text); _key.clear(); await _load(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کلید در فضای امن دستگاه ذخیره شد.'))); }
   Future<void> _remove() async { await AiService.instance.clearApiKey(); await _load(); }
@@ -423,7 +369,7 @@ class _SettingsPageState extends State<SettingsPage> {
     const Divider(height: 28),
     const Text('آزمایش صدای فارسی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
-    const Text('برای شنیدن پاسخ‌ها، موتور تبدیل متن به گفتار و صدای فارسی باید روی گوشی فعال باشد.'),
+    const Text('برای شنیدن پاسخ‌ها، موتور تبدیل متن به گفتار و موتور مستقل فارسی همراه برنامه نصب می‌شود و برای تولید صدا به اینترنت یا صدای Samsung و Google وابسته نیست.'),
     const SizedBox(height: 8),
     FilledButton.tonalIcon(
       onPressed: _testingVoice ? null : _testVoice,
