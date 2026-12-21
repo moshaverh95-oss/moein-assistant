@@ -111,7 +111,7 @@ class LocalStore {
       'done': 0,
       'created_at': DateTime.now().toUtc().toIso8601String(),
       'due_at': dueAt?.toUtc().toIso8601String(),
-      'priority': priority.clamp(0, 2),
+      'priority': priority.clamp(0, 2).toInt(),
     });
   }
 
