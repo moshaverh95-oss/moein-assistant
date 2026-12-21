@@ -72,13 +72,14 @@ jobs:
           init_dir.mkdir(parents=True, exist_ok=True)
           init_script = init_dir / 'force-android-compile-sdk.gradle'
           init_script.write_text("""\
-          gradle.projectsEvaluated {
-              allprojects { project ->
+          gradle.afterProject { project, state ->
+              if (state.failure == null) {
                   def androidExtension = project.extensions.findByName('android')
                   if (androidExtension != null) {
                       androidExtension.compileSdkVersion(36)
                       println("MOEIN: enforced compileSdk 36 for " + project.path)
                   }
+              }
               }
           }
           """)
