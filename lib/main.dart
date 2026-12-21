@@ -341,7 +341,7 @@ class _SettingsPageState extends State<SettingsPage> {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
     try {
-      await PersianTtsService.instance.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
+      await PersianTtsService.instance.speak('همانطور که کوه ها در برابر باد و باران پایدارند، اما به مرور زمان خرد و پخش می شوند، انسان نیز باید در برابر مشکلات قوی باشد، اما با خرد و خویشتن داری در زندگی به پیش برود.');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: const Text('صدای فارسی معین با موتور مستقل و آفلاین پخش شد.'),
