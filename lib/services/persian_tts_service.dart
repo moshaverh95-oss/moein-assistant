@@ -155,14 +155,20 @@ class PersianTtsService {
           dataDir: '$base/espeak-ng-data',
           lexicon: '',
         ),
-        numThreads: 2,
-        debug: false,
+        numThreads: 1,
+        // Keep native diagnostics enabled while validating on-device speech.
+        debug: true,
       );
       engine = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
         model: model,
         maxNumSentences: 1,
       ));
-      reply.send(<String, Object>{'type': 'ready', 'commands': commands.sendPort});
+      reply.send(<String, Object>{
+        'type': 'ready',
+        'commands': commands.sendPort,
+        'sampleRate': engine.sampleRate,
+        'numSpeakers': engine.numSpeakers,
+      });
     } catch (e) {
       reply.send(<String, Object>{'type': 'init_error', 'message': e.toString()});
       commands.close();
@@ -174,9 +180,22 @@ class PersianTtsService {
       final id = message['id'] as int;
       final text = message['text'] as String;
       try {
-        final generated = engine!.generate(text: text, sid: 0, speed: 1.0);
+        // Match the upstream sherpa-onnx Gyro example and set Piper's
+        // silence handling explicitly rather than relying on native defaults.
+        final generated = engine!.generateWithConfig(
+          text: text,
+          config: sherpa.OfflineTtsGenerationConfig(
+            sid: 0,
+            speed: 1.0,
+            silenceScale: 0.2,
+          ),
+        );
         if (generated.samples.isEmpty || generated.sampleRate <= 0) {
-          throw Exception('مدل فارسی هیچ نمونه صوتی تولید نکرد.');
+          throw Exception(
+            'مدل فارسی خروجی خالی برگرداند '
+            '(نرخ نمونه‌برداری: ${engine.sampleRate}، '
+            'تعداد گوینده: ${engine.numSpeakers}).',
+          );
         }
         final wav = _encodeWav(generated.samples, generated.sampleRate);
         reply.send(<String, Object>{
