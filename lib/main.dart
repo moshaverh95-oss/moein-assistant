@@ -67,8 +67,44 @@ class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController(); final _speech = stt.SpeechToText(); final _tts = FlutterTts();
   final List<Map<String, String>> _history = []; final List<_ChatLine> _lines = [];
   bool _busy = false, _listening = false, _askedToSave = false, _speechReady = false;
-  @override void initState() { super.initState(); _initSpeech(); _tts.setLanguage('fa-IR'); _tts.setSpeechRate(0.48); }
-  Future<void> _initSpeech() async { _speechReady = await _speech.initialize(onStatus: (s) { if (s == 'done' || s == 'notListening') { if (mounted) setState(() => _listening = false); } }, onError: (_) { if (mounted) setState(() => _listening = false); }); if (mounted) setState(() {}); }
+  bool _ttsReady = false;
+  String? _voiceError;
+  @override void initState() { super.initState(); _initSpeech(); _initTts(); }
+  Future<void> _initTts() async {
+    try {
+      await _tts.awaitSpeakCompletion(true);
+      await _tts.setLanguage('fa-IR');
+      await _tts.setSpeechRate(0.46);
+      await _tts.setVolume(1.0);
+      if (mounted) setState(() { _ttsReady = true; _voiceError = null; });
+    } catch (e) {
+      if (mounted) setState(() { _ttsReady = false; _voiceError = e.toString(); });
+    }
+  }
+  Future<void> _initSpeech() async {
+    try {
+      _speechReady = await _speech.initialize(
+        onStatus: (s) {
+          if (s == 'done' || s == 'notListening') {
+            if (mounted) setState(() => _listening = false);
+          }
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() => _listening = false);
+            _notice('خطای تشخیص گفتار: ${e.errorMsg}');
+          }
+        },
+      );
+      if (mounted) setState(() {});
+    } catch (e) {
+      _speechReady = false;
+      if (mounted) {
+        setState(() => _listening = false);
+        _notice('راه‌اندازی میکروفون ناموفق بود: $e');
+      }
+    }
+  }
   @override void dispose() { _input.dispose(); _speech.stop(); _tts.stop(); super.dispose(); }
   Future<void> _listen() async {
     if (!_speechReady) { await _initSpeech(); }
@@ -85,7 +121,15 @@ class _ChatPageState extends State<ChatPage> {
       final answer = await AiService.instance.reply(_history);
       if (!mounted) return;
       setState(() { _lines.add(_ChatLine(answer, false)); _history.add({'role': 'assistant', 'content': answer}); });
-      await _tts.speak(answer);
+      if (_ttsReady) {
+        try {
+          await _tts.speak(answer);
+        } catch (e) {
+          if (mounted) _notice('پاسخ متنی آماده است، اما پخش صدای فارسی ناموفق بود: $e');
+        }
+      } else if (_voiceError != null && mounted) {
+        _notice('صدای فارسی آماده نیست. در تنظیمات، صدای دستگاه را آزمایش کن.');
+      }
     } catch (e) { if (mounted) { final msg = 'ارتباط با هوش مصنوعی برقرار نشد: $e'; setState(() => _lines.add(_ChatLine(msg, false))); } }
     finally { if (mounted) { setState(() => _busy = false); if (!_askedToSave) { _askedToSave = true; WidgetsBinding.instance.addPostFrameCallback((_) => _askToSave()); } } }
   }
@@ -294,9 +338,26 @@ class _LettersTabState extends State<LettersTab> {
 
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
-  final _key = TextEditingController(); bool _configured = false, _loading = true;
+  final _key = TextEditingController();
+  final FlutterTts _voiceTest = FlutterTts();
+  bool _configured = false, _loading = true, _testingVoice = false;
+  Future<void> _testVoice() async {
+    if (_testingVoice) return;
+    setState(() => _testingVoice = true);
+    try {
+      await _voiceTest.awaitSpeakCompletion(true);
+      await _voiceTest.setLanguage('fa-IR');
+      await _voiceTest.setSpeechRate(0.46);
+      await _voiceTest.setVolume(1.0);
+      await _voiceTest.speak('سلام، من معین هستم. صدای فارسی دستیار آماده است.');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('صدای فارسی در دستگاه آماده نیست: $e')));
+    } finally {
+      if (mounted) setState(() => _testingVoice = false);
+    }
+  }
   @override void initState() { super.initState(); _load(); }
-  @override void dispose() { _key.dispose(); super.dispose(); }
+  @override void dispose() { _key.dispose(); _voiceTest.stop(); super.dispose(); }
   Future<void> _load() async { final x = await AiService.instance.isConfigured(); if (mounted) setState(() { _configured = x; _loading = false; }); }
   Future<void> _save() async { if (_key.text.trim().isEmpty) return; await AiService.instance.saveApiKey(_key.text); _key.clear(); await _load(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کلید در فضای امن دستگاه ذخیره شد.'))); }
   Future<void> _remove() async { await AiService.instance.clearApiKey(); await _load(); }
@@ -305,6 +366,16 @@ class _SettingsPageState extends State<SettingsPage> {
     const Text('برای استفاده از پاسخ آنلاین، کلید API شخصی خودت را وارد کن. این سرویس رایگان نامحدود نیست و هزینه مصرف را ارائه‌دهنده API دریافت می‌کند. کلید فقط در فضای امن گوشی نگهداری می‌شود؛ با این حال استفاده مستقیم از کلید در اپلیکیشن موبایل ریسک افشای آن دارد. برای امنیت سازمانی، واسط سرور امن توصیه می‌شود.'), const SizedBox(height: 12),
     TextField(controller: _key, obscureText: true, decoration: const InputDecoration(labelText: 'کلید API', border: OutlineInputBorder())), const SizedBox(height: 8), FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('ذخیره کلید')),
     if (!_loading) ListTile(leading: Icon(_configured ? Icons.cloud_done : Icons.cloud_off), title: Text(_configured ? 'کلید API تنظیم شده است' : 'اتصال API تنظیم نشده'), trailing: _configured ? TextButton(onPressed: _remove, child: const Text('حذف کلید')) : null),
+    const Divider(height: 28),
+    const Text('آزمایش صدای فارسی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 8),
+    const Text('برای شنیدن پاسخ‌ها، موتور تبدیل متن به گفتار و صدای فارسی باید روی گوشی فعال باشد.'),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(
+      onPressed: _testingVoice ? null : _testVoice,
+      icon: _testingVoice ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.volume_up),
+      label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
+    ),
     const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده هنوز باید تکمیل شود.')),
     const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها، بانک قوانین و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
   ]);
