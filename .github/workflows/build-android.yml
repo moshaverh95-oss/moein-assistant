@@ -56,10 +56,10 @@ jobs:
           if app_file is None:
               raise SystemExit('Generated Android app Gradle file was not found')
           source = app_file.read_text()
-          source, n1 = re.subn(r'compileSdk\\s*=\\s*flutter\\.compileSdkVersion', 'compileSdk = 36', source)
-          source, n2 = re.subn(r'compileSdkVersion\\s+flutter\\.compileSdkVersion', 'compileSdkVersion 36', source)
+          source, n1 = re.subn(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', source)
+          source, n2 = re.subn(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', source)
           if 'compileSdk = 36' not in source and 'compileSdkVersion 36' not in source:
-              source, n3 = re.subn(r'compileSdk\\s*=\\s*\\d+', 'compileSdk = 36', source)
+              source, n3 = re.subn(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', source)
               if n3 == 0:
                   raise SystemExit(f'Could not force compileSdk 36 in {app_file}')
           app_file.write_text(source)
