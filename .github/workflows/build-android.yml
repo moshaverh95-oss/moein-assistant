@@ -45,24 +45,44 @@ jobs:
       - name: Generate Android platform files
         run: flutter create --platforms=android --project-name=moein_assistant .
 
-      - name: Set Android compile SDK to 36
+      - name: Set Android compile SDK to 36 for every Android module
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           candidates = [Path('android/app/build.gradle.kts'), Path('android/app/build.gradle')]
-          found = False
-          for p in candidates:
-              if not p.exists():
-                  continue
-              s = p.read_text()
-              updated = s.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
-              updated = updated.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
-              if updated != s:
-                  p.write_text(updated)
-                  found = True
-          if not found:
-              raise SystemExit('Could not locate Flutter compileSdk setting in generated Android Gradle files')
+          app_file = next((p for p in candidates if p.exists()), None)
+          if app_file is None:
+              raise SystemExit('Generated Android app Gradle file was not found')
+          source = app_file.read_text()
+          source, n1 = re.subn(r'compileSdk\\s*=\\s*flutter\\.compileSdkVersion', 'compileSdk = 36', source)
+          source, n2 = re.subn(r'compileSdkVersion\\s+flutter\\.compileSdkVersion', 'compileSdkVersion 36', source)
+          if 'compileSdk = 36' not in source and 'compileSdkVersion 36' not in source:
+              source, n3 = re.subn(r'compileSdk\\s*=\\s*\\d+', 'compileSdk = 36', source)
+              if n3 == 0:
+                  raise SystemExit(f'Could not force compileSdk 36 in {app_file}')
+          app_file.write_text(source)
+          print(f'Configured app module compile SDK in {app_file}')
+
+          # Some Flutter plugins declare their own Android compile SDK. Apply a
+          # final Gradle configuration override to every Android subproject,
+          # including file_picker and flutter_plugin_android_lifecycle.
+          init_dir = Path.home() / '.gradle' / 'init.d'
+          init_dir.mkdir(parents=True, exist_ok=True)
+          init_script = init_dir / 'force-android-compile-sdk.gradle'
+          init_script.write_text("""\
+          gradle.projectsEvaluated {
+              allprojects { project ->
+                  def androidExtension = project.extensions.findByName('android')
+                  if (androidExtension != null) {
+                      androidExtension.compileSdkVersion(36)
+                      println("MOEIN: enforced compileSdk 36 for " + project.path)
+                  }
+              }
+          }
+          """)
+          print(f'Installed Gradle SDK override: {init_script}')
           PY
 
       - name: Configure Android permissions and app label
