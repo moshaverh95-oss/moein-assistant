@@ -16,7 +16,8 @@ dependencies:
   flutter_secure_storage: ^9.2.4
   cryptography: ^2.7.0
   speech_to_text: ^7.0.0
-  flutter_tts: ^4.2.2
+  sherpa_onnx: ^2.0.4
+  audioplayers: ^6.5.1
   intl: ^0.20.2
   http: ^1.2.2
   shamsi_date: ^1.0.2
@@ -31,3 +32,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/tts/vits-piper-fa_IR-gyro-medium/
+    - assets/tts/vits-piper-fa_IR-gyro-medium/espeak-ng-data/
