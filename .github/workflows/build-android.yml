@@ -102,7 +102,7 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Configure private release signing
+      - name: Configure private release signing when secrets are available
         env:
           MOEIN_KEYSTORE_BASE64: ${{ secrets.MOEIN_KEYSTORE_BASE64 }}
           MOEIN_STORE_PASSWORD: ${{ secrets.MOEIN_STORE_PASSWORD }}
@@ -111,19 +111,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in MOEIN_KEYSTORE_BASE64 MOEIN_STORE_PASSWORD MOEIN_KEY_ALIAS MOEIN_KEY_PASSWORD; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::Missing GitHub Actions secret: $name"
-              exit 1
-            fi
-          done
+          if [ -z "${MOEIN_KEYSTORE_BASE64:-}" ] || [ -z "${MOEIN_STORE_PASSWORD:-}" ] || [ -z "${MOEIN_KEY_ALIAS:-}" ] || [ -z "${MOEIN_KEY_PASSWORD:-}" ]; then
+            echo "MOEIN private signing secrets are not configured."
+            echo "Continuing with Flutter's generated Android debug signing config so the APK remains installable."
+            exit 0
+          fi
           mkdir -p android/app/keystore
           echo "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/moein-release.jks
           test -s android/app/keystore/moein-release.jks
           export MOEIN_STORE_FILE="$GITHUB_WORKSPACE/android/app/keystore/moein-release.jks"
           python3 - <<'PY'
           from pathlib import Path
-          import os, re
+          import re
           candidates = [Path('android/app/build.gradle.kts'), Path('android/app/build.gradle')]
           p = next((x for x in candidates if x.exists()), None)
           if p is None:
@@ -142,9 +141,9 @@ jobs:
               '''
               if 'create("moeinRelease")' not in s:
                   s = s.replace('    buildTypes {', block + '\n    buildTypes {', 1)
-              s = re.sub(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', s)
+              s = re.sub(r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', s)
               if 'signingConfig = signingConfigs.getByName("moeinRelease")' not in s:
-                  s = re.sub(r'(release\s*\{)', r'\1\n            signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
+                  s = re.sub(r'(release\\s*\\{)', r'\\1\\n            signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
           else:
               block = '''
               signingConfigs {
@@ -158,11 +157,11 @@ jobs:
               '''
               if 'moeinRelease {' not in s:
                   s = s.replace('    buildTypes {', block + '\n    buildTypes {', 1)
-              s = re.sub(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.moeinRelease', s)
+              s = re.sub(r'signingConfig\\s+signingConfigs\\.debug', 'signingConfig signingConfigs.moeinRelease', s)
               if 'signingConfig signingConfigs.moeinRelease' not in s:
-                  s = re.sub(r'(release\s*\{)', r'\1\n            signingConfig signingConfigs.moeinRelease', s, count=1)
+                  s = re.sub(r'(release\\s*\\{)', r'\\1\\n            signingConfig signingConfigs.moeinRelease', s, count=1)
           p.write_text(s)
-          print('Configured release APK with the private MOEIN signing key.')
+          print('Configured private MOEIN release signing.')
           PY
 
       - name: Install Flutter dependencies
