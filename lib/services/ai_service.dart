@@ -9,23 +9,101 @@ class AiService {
   static const _storage = FlutterSecureStorage();
   static const _keyName = 'moein_openai_api_key';
 
-  Future<void> saveApiKey(String key) async => _storage.write(key: _keyName, value: key.trim());
+  Future<void> saveApiKey(String key) async =>
+      _storage.write(key: _keyName, value: key.trim());
+
   Future<void> clearApiKey() async => _storage.delete(key: _keyName);
-  Future<bool> isConfigured() async => (await _storage.read(key: _keyName))?.isNotEmpty ?? false;
+
+  Future<bool> isConfigured() async =>
+      (await _storage.read(key: _keyName))?.isNotEmpty ?? false;
+
+  String _serviceError(http.Response response) {
+    String? code;
+    String? type;
+    String? message;
+
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      final error = body['error'];
+      if (error is Map<String, dynamic>) {
+        code = error['code']?.toString();
+        type = error['type']?.toString();
+        message = error['message']?.toString();
+      }
+    } catch (_) {
+      // Ignore non-JSON error bodies and use the HTTP status below.
+    }
+
+    final detail = [type, code].where((v) => v != null && v.isNotEmpty).join(' / ');
+    final suffix = detail.isEmpty ? '' : ' کد تشخیصی: $detail.';
+    switch (response.statusCode) {
+      case 401:
+        return 'کلید API معتبر نیست یا دسترسی آن تأیید نمی‌شود. کلید واردشده را در پنل ارائه‌دهنده بررسی کن.$suffix';
+      case 403:
+        return 'حساب یا کلید API اجازه استفاده از این سرویس یا مدل را ندارد. سطح دسترسی و تنظیمات پروژه را بررسی کن.$suffix';
+      case 404:
+        return 'مدل یا نشانی سرویس پیدا نشد. تنظیمات مدل API باید بررسی شود.$suffix';
+      case 429:
+        if (code == 'insufficient_quota' ||
+            type == 'insufficient_quota' ||
+            (message?.toLowerCase().contains('quota') ?? false) ||
+            (message?.toLowerCase().contains('billing') ?? false)) {
+          return 'سهمیه یا اعتبار مالی API کافی نیست. وضعیت Billing و اعتبار پروژه را در پنل ارائه‌دهنده بررسی کن.$suffix';
+        }
+        if (code == 'rate_limit_exceeded' || type == 'rate_limit_exceeded') {
+          final retryAfter = response.headers['retry-after'];
+          final waitText = retryAfter == null ? '' : ' زمان انتظار اعلام‌شده: $retryAfter ثانیه.';
+          return 'تعداد درخواست‌های API از حد مجاز بیشتر شده است. کمی صبر کن و دوباره امتحان کن.$waitText$suffix';
+        }
+        return 'سرویس API درخواست را با محدودیت 429 رد کرده است. ممکن است اعتبار حساب یا سقف تعداد درخواست‌ها کافی نباشد؛ جزئیات حساب API را بررسی کن.$suffix';
+      default:
+        if (response.statusCode >= 500) {
+          return 'سرویس هوش مصنوعی موقتاً با اختلال روبه‌رو است. چند دقیقه بعد دوباره تلاش کن. کد HTTP: ${response.statusCode}.';
+        }
+        return 'درخواست هوش مصنوعی ناموفق بود. کد HTTP: ${response.statusCode}.$suffix';
+    }
+  }
 
   Future<String> reply(List<Map<String, String>> history) async {
     final key = await _storage.read(key: _keyName);
-    if (key == null || key.isEmpty) return 'اتصال هوش مصنوعی هنوز تنظیم نشده است. از بخش تنظیمات، کلید API خودت را وارد کن؛ بدون کلید نیز امکانات محلی معین فعال می‌مانند.';
-    final response = await http.post(Uri.parse('https://api.openai.com/v1/chat/completions'),
-      headers: {'Authorization': 'Bearer $key', 'Content-Type': 'application/json'},
-      body: jsonEncode({'model': 'gpt-4o-mini', 'messages': [
-        {'role': 'system', 'content': 'تو MOEIN، دستیار فارسی دقیق و واقع‌بین هستی. پاسخ را فارسی بده. در امور حقوقی و مالیاتی منبع و تاریخ اعتبار را مطالبه کن و هرگز ماده یا بخشنامه ساختگی نساز. اطلاعات نامعلوم را صریح اعلام کن.'},
-        ...history,
-      ], 'temperature': 0.3})).timeout(const Duration(seconds: 45));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('خطای سرویس هوش مصنوعی (${response.statusCode}). کلید، اعتبار حساب و اتصال اینترنت را بررسی کن.');
+    if (key == null || key.isEmpty) {
+      return 'اتصال هوش مصنوعی هنوز تنظیم نشده است. از بخش تنظیمات، کلید API خودت را وارد کن؛ بدون کلید نیز امکانات محلی معین فعال می‌مانند.';
     }
+
+    final response = await http
+        .post(
+          Uri.parse('https://api.openai.com/v1/chat/completions'),
+          headers: {
+            'Authorization': 'Bearer $key',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': 'gpt-4o-mini',
+            'messages': [
+              {
+                'role': 'system',
+                'content': 'تو MOEIN، دستیار فارسی دقیق و واقع‌بین هستی. پاسخ را فارسی بده. در امور حقوقی و مالیاتی منبع و تاریخ اعتبار را مطالبه کن و هرگز ماده یا بخشنامه ساختگی نساز. اطلاعات نامعلوم را صریح اعلام کن.',
+              },
+              ...history,
+            ],
+            'temperature': 0.3,
+          }),
+        )
+        .timeout(const Duration(seconds: 45));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(_serviceError(response));
+    }
+
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    return ((data['choices'] as List).first as Map)['message']['content'] as String? ?? 'پاسخی دریافت نشد.';
+    final choices = data['choices'];
+    if (choices is List && choices.isNotEmpty) {
+      final message = (choices.first as Map<String, dynamic>)['message'];
+      if (message is Map<String, dynamic>) {
+        final answer = message['content'];
+        if (answer is String && answer.trim().isNotEmpty) return answer.trim();
+      }
+    }
+    throw Exception('پاسخ سرویس دریافت شد، اما متن پاسخ در قالب مورد انتظار نبود.');
   }
 }
