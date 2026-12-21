@@ -43,6 +43,7 @@ class PersianTtsService {
         errorsAreFatal: true,
       );
       await _ready.future.timeout(const Duration(minutes: 3));
+      if (_isolate == null) throw StateError('موتور گفتار فارسی راه‌اندازی نشد.');
       await _player.setVolume(1.0);
       await _player.setReleaseMode(ReleaseMode.stop);
     } catch (e) {
