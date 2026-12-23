@@ -192,13 +192,15 @@ class PersianTtsService {
             .replaceAll(RegExp(r'[\u200B-\u200F\uFEFF]'), '')
             .replaceAll(RegExp(r'\s+'), ' ')
             .trim();
-        final generated = engine!.generateWithConfig(
+        // Use Sherpa's simple Piper generation entry point. The advanced
+        // GenerationConfig FFI path returned an empty GeneratedAudio on the
+        // target Android device (sampleRate=0, samples=0), while the model
+        // itself initialized correctly at 22050 Hz. The simple API passes
+        // only sid/speed and avoids optional FFI struct fields.
+        final generated = engine!.generate(
           text: normalizedText,
-          config: sherpa.OfflineTtsGenerationConfig(
-            sid: 0,
-            speed: 1.0,
-            silenceScale: 0.2,
-          ),
+          sid: 0,
+          speed: 1.0,
         );
         final hasNonZeroAudio = generated.samples.any((sample) => sample.abs() > 1e-7);
         if (generated.samples.isEmpty || !hasNonZeroAudio || generated.sampleRate <= 0) {
