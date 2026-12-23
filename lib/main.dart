@@ -28,10 +28,10 @@ class HomeScreen extends StatefulWidget { const HomeScreen({super.key}); @overri
 class _HomeScreenState extends State<HomeScreen> {
   int _index = 0;
   @override Widget build(BuildContext context) {
-    final pages = [const DashboardPage(), const ChatPage(), const VaultPage(), const WorkPage(), const SettingsPage()];
+    final pages = [DashboardPage(onOpenTasks: () => setState(() => _index = 3)), const ChatPage(), const VaultPage(), const WorkPage(), const SettingsPage()];
     return Scaffold(
       appBar: AppBar(title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('MOEIN', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)), Text('دستیار هوشمند شخصی معین', style: TextStyle(fontSize: 11, color: Colors.white70))])),
-      body: pages[_index],
+      body: IndexedStack(index: _index, children: pages),
       bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (v) => setState(() => _index = v), destinations: const [
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'خانه'),
         NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat), label: 'گفت‌وگو'),
@@ -44,7 +44,8 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class DashboardPage extends StatelessWidget {
-  const DashboardPage({super.key});
+  const DashboardPage({super.key, required this.onOpenTasks});
+  final VoidCallback onOpenTasks;
   @override Widget build(BuildContext context) {
     final now = Jalali.now();
     return ListView(padding: const EdgeInsets.all(16), children: [
@@ -55,6 +56,22 @@ class DashboardPage extends StatelessWidget {
       ])),
       const SizedBox(height: 14),
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('هسته محلی فعال است'), subtitle: Text('صندوقچه، کارها و اندیکاتور روی همین دستگاه ذخیره می‌شوند.'))),
+      FutureBuilder<List<MoeinTask>>(
+        future: LocalStore.instance.getTasks(),
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) return const Card(child: ListTile(leading: Icon(Icons.pending_actions), title: Text('در حال دریافت برنامه روزانه...')));
+          final tasks = snapshot.data!;
+          final open = tasks.where((task) => !task.done).toList();
+          final overdue = open.where((task) => task.dueAt != null && task.dueAt!.isBefore(DateTime.now())).length;
+          return Card(child: ListTile(
+            leading: const Icon(Icons.today, color: Color(0xFF3977E8)),
+            title: Text('${open.length} کار باز · ${tasks.where((task) => task.done).length} کار انجام‌شده'),
+            subtitle: Text(overdue == 0 ? 'کار عقب‌افتاده‌ای ثبت نشده است.' : '$overdue کار عقب‌افتاده داری؛ بهتر است اول آن‌ها را بررسی کنی.'),
+            trailing: IconButton(onPressed: onOpenTasks, icon: const Icon(Icons.arrow_forward)),
+            onTap: onOpenTasks,
+          ));
+        },
+      ),
       const Card(child: ListTile(leading: Icon(Icons.mic, color: Color(0xFF3977E8)), title: Text('گفت‌وگوی صوتی'), subtitle: Text('در بخش گفت‌وگو، دکمه میکروفون را برای تبدیل گفتار به متن بزن.'))),
       const Card(child: ListTile(leading: Icon(Icons.cloud_outlined, color: Color(0xFF3977E8)), title: Text('اتصال هوش مصنوعی اختیاری'), subtitle: Text('برای پاسخ آنلاین باید کلید API شخصی را در تنظیمات وارد کنی. هزینه سرویس خارج از برنامه محاسبه می‌شود.'))),
       const Padding(padding: EdgeInsets.all(8), child: Text('نسخه توسعه‌ای ۰.۴ · برخی قابلیت‌های سیستمی مانند بیدارباش دقیق، تماس و کنترل وای‌فای هنوز در این نسخه پیاده‌سازی نشده‌اند.', style: TextStyle(color: Colors.black54, fontSize: 12))),
@@ -66,7 +83,7 @@ class ChatPage extends StatefulWidget { const ChatPage({super.key}); @override S
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController(); final _speech = stt.SpeechToText();
   final List<Map<String, String>> _history = []; final List<_ChatLine> _lines = [];
-  bool _busy = false, _listening = false, _askedToSave = false, _speechReady = false;
+  bool _busy = false, _listening = false, _speechReady = false;
   bool _ttsReady = false;
   String? _voiceError;
   @override void initState() { super.initState(); _initSpeech(); _initTts(); }
@@ -128,7 +145,7 @@ class _ChatPageState extends State<ChatPage> {
         _notice(_voiceError == null ? 'موتور صدای فارسی هنوز آماده نیست.' : 'موتور صدای فارسی آماده نشد: $_voiceError');
       }
     } catch (e) { if (mounted) { final msg = 'ارتباط با هوش مصنوعی برقرار نشد: $e'; setState(() => _lines.add(_ChatLine(msg, false))); } }
-    finally { if (mounted) { setState(() => _busy = false); if (!_askedToSave) { _askedToSave = true; WidgetsBinding.instance.addPostFrameCallback((_) => _askToSave()); } } }
+    finally { if (mounted) setState(() => _busy = false); }
   }
   Future<void> _askToSave() async {
     if (!mounted || _lines.isEmpty) return;
@@ -136,6 +153,7 @@ class _ChatPageState extends State<ChatPage> {
     if (ok == true) { final body = _lines.map((l) => '${l.mine ? 'شما' : 'معین'}: ${l.text}').join('\n\n'); final first = _lines.first.text; await LocalStore.instance.saveVaultEntry(title: first.length > 55 ? '${first.substring(0,55)}…' : first, body: body); _notice('گفت‌وگو در صندوقچه ذخیره شد.'); }
   }
   @override Widget build(BuildContext context) => Column(children: [
+    if (_lines.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: Row(children: [const Expanded(child: Text('گفت‌وگوی جاری', style: TextStyle(fontWeight: FontWeight.w600))), TextButton.icon(onPressed: _askToSave, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره با اجازه من'))])),
     Expanded(child: _lines.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('سلام معین! پیام خود را بنویس یا میکروفون را بزن. برای پاسخ هوشمند آنلاین، کلید API را در تنظیمات وارد کن.'))) : ListView.builder(padding: const EdgeInsets.all(14), itemCount: _lines.length, itemBuilder: (c,i) { final l = _lines[i]; return Align(alignment: l.mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 340), decoration: BoxDecoration(color: l.mine ? Colors.white : const Color(0xFFE1EBFF), borderRadius: BorderRadius.circular(14)), child: SelectableText(l.text))); })),
     if (_busy) const LinearProgressIndicator(minHeight: 2),
     SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [IconButton.filledTonal(onPressed: _listen, icon: Icon(_listening ? Icons.stop : Icons.mic), tooltip: 'گفتار فارسی'), const SizedBox(width: 6), Expanded(child: TextField(controller: _input, minLines: 1, maxLines: 4, textInputAction: TextInputAction.send, onSubmitted: (_) => _send(), decoration: const InputDecoration(hintText: 'پیامت را بنویس...', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14)), borderSide: BorderSide.none)))), const SizedBox(width: 8), IconButton.filled(onPressed: _busy ? null : _send, icon: const Icon(Icons.send))]))),
