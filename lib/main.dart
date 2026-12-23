@@ -59,6 +59,7 @@ class DashboardPage extends StatelessWidget {
       FutureBuilder<List<MoeinTask>>(
         future: LocalStore.instance.getTasks(),
         builder: (context, snapshot) {
+          if (snapshot.hasError) return const Card(child: ListTile(leading: Icon(Icons.info_outline), title: Text('خلاصه کارها فعلاً در دسترس نیست'), subtitle: Text('برای مشاهده و مدیریت کارها، بخش مدیریت را باز کن.')));
           if (!snapshot.hasData) return const Card(child: ListTile(leading: Icon(Icons.pending_actions), title: Text('در حال دریافت برنامه روزانه...')));
           final tasks = snapshot.data!;
           final open = tasks.where((task) => !task.done).toList();
