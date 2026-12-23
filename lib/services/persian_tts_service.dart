@@ -164,7 +164,6 @@ class PersianTtsService {
       );
       engine = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
         model: model,
-        maxNumSentences: 1,
       ));
       reply.send(<String, Object>{
         'type': 'ready',
