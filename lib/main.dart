@@ -27,12 +27,23 @@ class MoeinApp extends StatelessWidget {
 class HomeScreen extends StatefulWidget { const HomeScreen({super.key}); @override State<HomeScreen> createState() => _HomeScreenState(); }
 class _HomeScreenState extends State<HomeScreen> {
   int _index = 0;
+  final Set<int> _visited = {0};
+
+  void _selectPage(int value) {
+    setState(() {
+      _index = value;
+      _visited.add(value);
+    });
+  }
+
   @override Widget build(BuildContext context) {
-    final pages = [DashboardPage(onOpenTasks: () => setState(() => _index = 3)), const ChatPage(), const VaultPage(), const WorkPage(), const SettingsPage()];
+    final pages = [DashboardPage(onOpenTasks: () => _selectPage(3)), const ChatPage(), const VaultPage(), const WorkPage(), const SettingsPage()];
     return Scaffold(
       appBar: AppBar(title: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('MOEIN', style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1.2)), Text('دستیار هوشمند شخصی معین', style: TextStyle(fontSize: 11, color: Colors.white70))])),
-      body: IndexedStack(index: _index, children: pages),
-      bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: (v) => setState(() => _index = v), destinations: const [
+      // Build a tab only when it is first visited. This keeps its state alive
+      // while preventing database/plugin initialization in unopened tabs.
+      body: IndexedStack(index: _index, children: List<Widget>.generate(pages.length, (i) => _visited.contains(i) ? pages[i] : const SizedBox.shrink())),
+      bottomNavigationBar: NavigationBar(selectedIndex: _index, onDestinationSelected: _selectPage, destinations: const [
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'خانه'),
         NavigationDestination(icon: Icon(Icons.chat_bubble_outline), selectedIcon: Icon(Icons.chat), label: 'گفت‌وگو'),
         NavigationDestination(icon: Icon(Icons.lock_outline), selectedIcon: Icon(Icons.lock), label: 'صندوقچه'),
