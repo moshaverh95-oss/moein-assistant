@@ -180,21 +180,20 @@ class PersianTtsService {
       final id = message['id'] as int;
       final text = message['text'] as String;
       try {
-        // Match the upstream sherpa-onnx Gyro example and set Piper's
-        // silence handling explicitly rather than relying on native defaults.
-        final generated = engine!.generateWithConfig(
+        // Use sherpa-onnx's minimal Piper API. It applies the model defaults
+        // and avoids passing optional generation fields through the native FFI.
+        // This is the same API used by the package's basic Dart TTS examples.
+        final generated = engine!.generate(
           text: text,
-          config: sherpa.OfflineTtsGenerationConfig(
-            sid: 0,
-            speed: 1.0,
-            silenceScale: 0.2,
-          ),
+          sid: 0,
+          speed: 1.0,
         );
         if (generated.samples.isEmpty || generated.sampleRate <= 0) {
           throw Exception(
             'مدل فارسی خروجی خالی برگرداند '
             '(نرخ نمونه‌برداری: ${engine.sampleRate}، '
-            'تعداد گوینده: ${engine.numSpeakers}).',
+            'تعداد گوینده: ${engine.numSpeakers}، '
+            'نسخه Sherpa: ${sherpa.getVersion()}).',
           );
         }
         final wav = _encodeWav(generated.samples, generated.sampleRate);
