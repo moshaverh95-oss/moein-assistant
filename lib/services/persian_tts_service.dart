@@ -186,9 +186,9 @@ class PersianTtsService {
         final normalizedText = text
             .replaceAll('ي', 'ی')
             .replaceAll('ك', 'ک')
-            .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670]'), '')
-            .replaceAll(RegExp(r'[\\u200B-\\u200F\\uFEFF]'), '')
-            .replaceAll(RegExp(r'\\s+'), ' ')
+            .replaceAll(RegExp(r'[\u064B-\u065F\u0670]'), '')
+            .replaceAll(RegExp(r'[\u200B-\u200F\uFEFF]'), '')
+            .replaceAll(RegExp(r'\s+'), ' ')
             .trim();
         final generated = engine!.generateWithConfig(
           text: normalizedText,
