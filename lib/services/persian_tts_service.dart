@@ -147,7 +147,10 @@ class PersianTtsService {
     final commands = ReceivePort();
     sherpa.OfflineTts? engine;
     try {
-      sherpa.initBindings();
+      // Load native sherpa-onnx bindings asynchronously inside the worker isolate.
+      // This matches the package's current Dart examples and ensures the FFI
+      // library is ready before constructing OfflineTts.
+      await sherpa.initBindingsAsync();
       final model = sherpa.OfflineTtsModelConfig(
         vits: sherpa.OfflineTtsVitsModelConfig(
           model: '$base/$_modelFile',
@@ -161,6 +164,7 @@ class PersianTtsService {
       );
       engine = sherpa.OfflineTts(sherpa.OfflineTtsConfig(
         model: model,
+        maxNumSentences: 1,
       ));
       reply.send(<String, Object>{
         'type': 'ready',
