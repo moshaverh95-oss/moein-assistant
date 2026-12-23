@@ -16,7 +16,7 @@ dependencies:
   flutter_secure_storage: ^9.2.4
   cryptography: ^2.7.0
   speech_to_text: ^7.0.0
-  sherpa_onnx: ^2.0.4
+  sherpa_onnx: ^1.13.8
   audioplayers: ^6.5.1
   intl: ^0.20.2
   http: ^1.2.2
