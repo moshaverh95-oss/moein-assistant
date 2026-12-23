@@ -180,18 +180,31 @@ class PersianTtsService {
       final id = message['id'] as int;
       final text = message['text'] as String;
       try {
-        // Use sherpa-onnx's minimal Piper API. It applies the model defaults
-        // and avoids passing optional generation fields through the native FFI.
-        // This is the same API used by the package's basic Dart TTS examples.
-        final generated = engine!.generate(
-          text: text,
-          sid: 0,
-          speed: 1.0,
+        // Follow the official Persian Gyro example for sherpa-onnx 2.0.4.
+        // Normalize Arabic/Persian variants and invisible formatting marks
+        // before passing text to Piper's phonemizer.
+        final normalizedText = text
+            .replaceAll('ي', 'ی')
+            .replaceAll('ك', 'ک')
+            .replaceAll(RegExp(r'[\\u064B-\\u065F\\u0670]'), '')
+            .replaceAll(RegExp(r'[\\u200B-\\u200F\\uFEFF]'), '')
+            .replaceAll(RegExp(r'\\s+'), ' ')
+            .trim();
+        final generated = engine!.generateWithConfig(
+          text: normalizedText,
+          config: sherpa.OfflineTtsGenerationConfig(
+            sid: 0,
+            speed: 1.0,
+            silenceScale: 0.2,
+          ),
         );
-        if (generated.samples.isEmpty || generated.sampleRate <= 0) {
+        final hasNonZeroAudio = generated.samples.any((sample) => sample.abs() > 1e-7);
+        if (generated.samples.isEmpty || !hasNonZeroAudio || generated.sampleRate <= 0) {
           throw Exception(
-            'مدل فارسی خروجی خالی برگرداند '
-            '(نرخ نمونه‌برداری: ${engine.sampleRate}، '
+            'مدل فارسی صدای قابل پخش تولید نکرد. '
+            '(تعداد نمونه: ${generated.samples.length}، '
+            'نرخ نمونه‌برداری: ${generated.sampleRate}، '
+            'نرخ مدل: ${engine.sampleRate}، '
             'تعداد گوینده: ${engine.numSpeakers}، '
             'نسخه Sherpa: ${sherpa.getVersion()}).',
           );
