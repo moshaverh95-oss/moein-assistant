@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
+import 'package:shamsi_date/shamsi_date.dart';
 
 class VaultEntry {
   const VaultEntry({required this.id, required this.title, required this.body, required this.createdAt});
@@ -139,6 +140,27 @@ class LocalStore {
   Future<void> setTaskDone(int id, bool done) async { await initialize(); await _db!.update('tasks', {'done': done ? 1 : 0}, where: 'id = ?', whereArgs: [id]); }
   Future<void> deleteTask(int id) async { await initialize(); await _db!.delete('tasks', where: 'id = ?', whereArgs: [id]); }
 
-  Future<int> addLetter({required String number, required String title, required String category}) async { await initialize(); return _db!.insert('letters', {'number': number, 'title': title, 'category': category, 'created_at': DateTime.now().toUtc().toIso8601String()}); }
+  /// Creates a unique daily indicator number automatically: YYYY/MM/DD-NNN (Jalali).
+  /// The transaction prevents two rapid registrations from receiving the same number.
+  Future<int> addLetter({required String title, required String category}) async {
+    await initialize();
+    final now = DateTime.now();
+    final jalali = Jalali.fromDateTime(now);
+    final datePrefix = '${jalali.year}/${jalali.month.toString().padLeft(2, '0')}/${jalali.day.toString().padLeft(2, '0')}';
+    return _db!.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        'SELECT COUNT(*) AS total FROM letters WHERE number LIKE ?',
+        ['$datePrefix-%'],
+      );
+      final count = (rows.first['total'] as int? ?? 0) + 1;
+      final number = '$datePrefix-${count.toString().padLeft(3, '0')}';
+      return txn.insert('letters', {
+        'number': number,
+        'title': title,
+        'category': category,
+        'created_at': now.toUtc().toIso8601String(),
+      });
+    });
+  }
   Future<List<MoeinLetter>> searchLetters(String query) async { await initialize(); final q = query.trim(); final rows = await _db!.query('letters', where: q.isEmpty ? null : 'number LIKE ? OR title LIKE ? OR category LIKE ?', whereArgs: q.isEmpty ? null : ['%$q%', '%$q%', '%$q%'], orderBy: 'created_at DESC'); return rows.map((r) => MoeinLetter(id: r['id'] as int, number: r['number'] as String, title: r['title'] as String, category: r['category'] as String, createdAt: DateTime.parse(r['created_at'] as String))).toList(); }
 }

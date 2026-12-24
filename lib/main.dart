@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shamsi_date/shamsi_date.dart';
@@ -186,9 +188,9 @@ class _VaultPageState extends State<VaultPage> {
 
 class WorkPage extends StatefulWidget { const WorkPage({super.key}); @override State<WorkPage> createState() => _WorkPageState(); }
 class _WorkPageState extends State<WorkPage> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 2, vsync: this);
+  late final TabController _tabs = TabController(length: 3, vsync: this);
   @override void dispose() { _tabs.dispose(); super.dispose(); }
-  @override Widget build(BuildContext context) => Column(children: [TabBar(controller: _tabs, tabs: const [Tab(text: 'کارهای من'), Tab(text: 'اندیکاتور')]), Expanded(child: TabBarView(controller: _tabs, children: const [TasksTab(), LettersTab()]))]);
+  @override Widget build(BuildContext context) => Column(children: [TabBar(controller: _tabs, tabs: const [Tab(text: 'کارهای من'), Tab(text: 'اندیکاتور'), Tab(text: 'قوانین')]), Expanded(child: TabBarView(controller: _tabs, children: const [TasksTab(), LettersTab(), RulesTab()]))]);
 }
 class TasksTab extends StatefulWidget { const TasksTab({super.key}); @override State<TasksTab> createState() => _TasksTabState(); }
 class _TasksTabState extends State<TasksTab> {
@@ -350,23 +352,180 @@ class _TasksTabState extends State<TasksTab> {
 }
 class LettersTab extends StatefulWidget { const LettersTab({super.key}); @override State<LettersTab> createState() => _LettersTabState(); }
 class _LettersTabState extends State<LettersTab> {
-  List<MoeinLetter> _letters = []; final _search = TextEditingController();
-  @override void initState() { super.initState(); _load(); }
-  @override void dispose() { _search.dispose(); super.dispose(); }
-  Future<void> _load() async { final x = await LocalStore.instance.searchLetters(_search.text); if (mounted) setState(() => _letters = x); }
-  Future<void> _add() async {
-    final no = TextEditingController(), title = TextEditingController(); String cat = 'نامه اداری';
-    final ok = await showDialog<bool>(context: context, builder: (c) => StatefulBuilder(builder: (c,setD) => AlertDialog(title: const Text('ثبت نامه در اندیکاتور'), content: Column(mainAxisSize: MainAxisSize.min, children: [TextField(controller: no, decoration: const InputDecoration(labelText: 'شماره اندیکاتور')), TextField(controller: title, decoration: const InputDecoration(labelText: 'موضوع نامه')), DropdownButtonFormField<String>(value: cat, items: const ['نامه اداری','لایحه مالیاتی','نامه داخلی','نامه وارده','نامه صادره','سایر'].map((x) => DropdownMenuItem(value:x, child:Text(x))).toList(), onChanged: (v) => setD(() => cat = v ?? cat), decoration: const InputDecoration(labelText: 'دسته‌بندی'))]), actions: [TextButton(onPressed: () => Navigator.pop(c,false), child: const Text('انصراف')), FilledButton(onPressed: () => Navigator.pop(c, no.text.trim().isNotEmpty && title.text.trim().isNotEmpty), child: const Text('ثبت'))])));
-    if (ok == true) { try { await LocalStore.instance.addLetter(number: no.text.trim(), title: title.text.trim(), category: cat); } catch (_) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شماره اندیکاتور تکراری است.'))); } await _load(); }
-    no.dispose(); title.dispose();
+  List<MoeinLetter> _letters = [];
+  final _search = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() { super.initState(); _load(); }
+  @override
+  void dispose() { _search.dispose(); super.dispose(); }
+
+  Future<void> _load() async {
+    final x = await LocalStore.instance.searchLetters(_search.text);
+    if (mounted) setState(() => _letters = x);
   }
-  @override Widget build(BuildContext context) => Column(children: [Padding(padding: const EdgeInsets.all(12), child: Row(children: [Expanded(child: TextField(controller: _search, onChanged: (_) => _load(), decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع...', border: OutlineInputBorder()))), IconButton.filled(onPressed: _add, icon: const Icon(Icons.add))])), Expanded(child: _letters.isEmpty ? const Center(child: Text('نامه‌ای ثبت نشده است.')) : ListView(children: _letters.map((l) => Card(child: ListTile(leading: const Icon(Icons.description_outlined), title: Text('${l.number} · ${l.title}'), subtitle: Text(l.category)))).toList()))]);
+
+  String _jalaliDate(DateTime date) {
+    final j = Jalali.fromDateTime(date);
+    return '${j.year}/${j.month.toString().padLeft(2, '0')}/${j.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _add() async {
+    final title = TextEditingController();
+    String category = 'نامه اداری';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, setD) => AlertDialog(
+        title: const Text('ثبت نامه در اندیکاتور'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.auto_awesome),
+            title: Text('شماره و تاریخ به‌صورت خودکار ثبت می‌شود'),
+            subtitle: Text('شماره یکتا بر اساس تاریخ شمسی و ترتیب ثبت همان روز ساخته خواهد شد.'),
+          ),
+          TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'موضوع نامه')),
+          DropdownButtonFormField<String>(
+            value: category,
+            items: const ['نامه اداری', 'لایحه مالیاتی', 'نامه داخلی', 'نامه وارده', 'نامه صادره', 'سایر']
+                .map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
+            onChanged: (v) => setD(() => category = v ?? category),
+            decoration: const InputDecoration(labelText: 'دسته‌بندی'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(c, title.text.trim().isNotEmpty), child: const Text('ثبت')),
+        ],
+      )),
+    );
+
+    if (ok == true && title.text.trim().isNotEmpty) {
+      setState(() => _saving = true);
+      try {
+        await LocalStore.instance.addLetter(title: title.text.trim(), category: category);
+        await _load();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نامه با شماره اندیکاتور خودکار ثبت شد.')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ثبت نامه ناموفق بود: $e')));
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+    }
+    title.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Padding(
+      padding: const EdgeInsets.all(12),
+      child: Row(children: [
+        Expanded(child: TextField(
+          controller: _search,
+          onChanged: (_) => _load(),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع...', border: OutlineInputBorder()),
+        )),
+        const SizedBox(width: 8),
+        IconButton.filled(onPressed: _saving ? null : _add, icon: const Icon(Icons.add)),
+      ]),
+    ),
+    Expanded(child: _letters.isEmpty
+      ? const Center(child: Text('نامه‌ای ثبت نشده است.'))
+      : ListView.builder(
+          itemCount: _letters.length,
+          itemBuilder: (context, index) {
+            final letter = _letters[index];
+            return Card(child: ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: Text('${letter.number} · ${letter.title}'),
+              subtitle: Text('${letter.category} · تاریخ ثبت: ${_jalaliDate(letter.createdAt.toLocal())}'),
+            ));
+          },
+        )),
+  ]);
+}
+
+class RulesTab extends StatefulWidget {
+  const RulesTab({super.key});
+  @override
+  State<RulesTab> createState() => _RulesTabState();
+}
+
+class _RulesTabState extends State<RulesTab> {
+  late final Future<Map<String, dynamic>> _data = _load();
+
+  Future<Map<String, dynamic>> _load() async {
+    final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
+    final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
+    final sourceData = jsonDecode(sourceText) as Map<String, dynamic>;
+    return {'rules': rules, 'sources': sourceData};
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
+    future: _data,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return Center(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text('بارگذاری قوانین با خطا روبه‌رو شد: ${snapshot.error}'),
+      ));
+      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+      final rules = snapshot.data!['rules'] as String;
+      final sourceData = snapshot.data!['sources'] as Map<String, dynamic>;
+      final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
+      return ListView(padding: const EdgeInsets.all(12), children: [
+        const Card(child: ListTile(
+          leading: Icon(Icons.gavel, color: Color(0xFF3977E8)),
+          title: Text('قوانین و دستورالعمل‌های معین'),
+          subtitle: Text('منشور رفتاری دستیار و فهرست منابع رسمی حقوقی و مقرراتی'),
+        )),
+        Card(child: ExpansionTile(
+          initiallyExpanded: true,
+          leading: const Icon(Icons.rule),
+          title: const Text('منشور رفتاری و تخصصی معین'),
+          subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
+          children: [Padding(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(rules, textDirection: TextDirection.rtl),
+          )],
+        )),
+        Card(child: ExpansionTile(
+          leading: const Icon(Icons.account_balance),
+          title: const Text('فهرست منابع رسمی قوانین'),
+          subtitle: Text('${sources.length} منبع اولیه · نیازمند بررسی اعتبار هنگام استفاده'),
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(sourceData['notice_fa']?.toString() ?? ''),
+            ),
+            ...sources.map((item) {
+              final source = item as Map<String, dynamic>;
+              final coverage = (source['coverage'] as List<dynamic>? ?? const []).join('، ');
+              return ListTile(
+                title: Text(source['name_fa']?.toString() ?? ''),
+                subtitle: Text('${source['domain'] ?? ''} · $coverage'),
+                trailing: const Icon(Icons.open_in_new),
+                onTap: () => ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('نشانی منبع: ${source['url'] ?? ''}')),
+                ),
+              );
+            }),
+          ],
+        )),
+        const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('توجه: این بخش شامل منشور رفتاری و فهرست منابع است؛ متن کامل قوانین و آرشیو به‌روز مقررات هنوز به برنامه افزوده نشده است. هنگام استناد، نسخه معتبر و جاری باید از منبع رسمی بررسی شود.', style: TextStyle(color: Colors.black54)),
+        ),
+      ]);
+    },
+  );
 }
 
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
-  bool _configured = false, _loading = true, _testingVoice = false;
+  bool _configured = false, _loading = true, _testingVoice = false, _testingApi = false;
   Future<void> _testVoice() async {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
@@ -388,14 +547,56 @@ class _SettingsPageState extends State<SettingsPage> {
   }
   @override void initState() { super.initState(); _load(); }
   @override void dispose() { _key.dispose(); super.dispose(); }
-  Future<void> _load() async { final x = await AiService.instance.isConfigured(); if (mounted) setState(() { _configured = x; _loading = false; }); }
-  Future<void> _save() async { if (_key.text.trim().isEmpty) return; await AiService.instance.saveApiKey(_key.text); _key.clear(); await _load(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کلید در فضای امن دستگاه ذخیره شد.'))); }
+  Future<void> _load() async {
+    final x = await AiService.instance.isConfigured();
+    if (mounted) setState(() { _configured = x; _loading = false; });
+  }
+
+  Future<void> _save() async {
+    if (_key.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا کلید API را وارد کن.')));
+      return;
+    }
+    try {
+      await AiService.instance.saveApiKey(_key.text);
+      _key.clear();
+      await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ذخیره کلید در فضای امن تأیید شد. اکنون اتصال را آزمایش کن.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    }
+  }
+
+  Future<void> _testApi() async {
+    if (_testingApi) return;
+    setState(() => _testingApi = true);
+    try {
+      await AiService.instance.testConnection();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتصال API موفق است؛ پاسخ‌گویی آنلاین آماده استفاده است.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 7), content: Text(e.toString().replaceFirst('Exception: ', ''))));
+    } finally {
+      if (mounted) setState(() => _testingApi = false);
+    }
+  }
   Future<void> _remove() async { await AiService.instance.clearApiKey(); await _load(); }
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
     const Text('اتصال اختیاری به ChatGPT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const SizedBox(height: 8),
     const Text('برای استفاده از پاسخ آنلاین، کلید API شخصی خودت را وارد کن. این سرویس رایگان نامحدود نیست و هزینه مصرف را ارائه‌دهنده API دریافت می‌کند. کلید فقط در فضای امن گوشی نگهداری می‌شود؛ با این حال استفاده مستقیم از کلید در اپلیکیشن موبایل ریسک افشای آن دارد. برای امنیت سازمانی، واسط سرور امن توصیه می‌شود.'), const SizedBox(height: 12),
     TextField(controller: _key, obscureText: true, decoration: const InputDecoration(labelText: 'کلید API', border: OutlineInputBorder())), const SizedBox(height: 8), FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('ذخیره کلید')),
-    if (!_loading) ListTile(leading: Icon(_configured ? Icons.cloud_done : Icons.cloud_off), title: Text(_configured ? 'کلید API تنظیم شده است' : 'اتصال API تنظیم نشده'), trailing: _configured ? TextButton(onPressed: _remove, child: const Text('حذف کلید')) : null),
+    if (!_loading) ...[
+      ListTile(
+        leading: Icon(_configured ? Icons.cloud_done : Icons.cloud_off),
+        title: Text(_configured ? 'کلید API در گوشی ذخیره شده است' : 'کلید API در گوشی پیدا نشد'),
+        subtitle: Text(_configured ? 'برای اطمینان از اعتبار کلید، اتصال را آزمایش کن.' : 'اگر قبلاً کلید را وارد کرده بودی، ممکن است پس از نصب مجدد یا تغییر امضای برنامه پاک شده باشد؛ دوباره ذخیره‌اش کن.'),
+        trailing: _configured ? TextButton(onPressed: _remove, child: const Text('حذف کلید')) : null,
+      ),
+      if (_configured) FilledButton.tonalIcon(
+        onPressed: _testingApi ? null : _testApi,
+        icon: _testingApi ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.wifi_tethering),
+        label: Text(_testingApi ? 'در حال آزمایش اتصال...' : 'آزمایش اتصال API'),
+      ),
+    ],
     const Divider(height: 28),
     const Text('آزمایش صدای فارسی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
     const SizedBox(height: 8),
@@ -407,6 +608,6 @@ class _SettingsPageState extends State<SettingsPage> {
       label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
     ),
     const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده هنوز باید تکمیل شود.')),
-    const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها، بانک قوانین و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
+    const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
   ]);
 }
