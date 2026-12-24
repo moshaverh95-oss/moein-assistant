@@ -73,7 +73,8 @@ class LocalAssistantProvider implements AiProvider {
       if (title.isEmpty) return 'عنوان نامه خالی است. نمونه: ثبت نامه: پاسخ به درخواست اداره مالیات';
       final id = await _store.addLetter(title: title, category: 'عمومی');
       final letters = await _store.searchLetters('');
-      final created = letters.where((letter) => letter.id == id).firstOrNull;
+      final matches = letters.where((letter) => letter.id == id).toList();
+      final created = matches.isEmpty ? null : matches.first;
       return created == null
           ? 'نامه ثبت شد. شناسه داخلی: $id'
           : 'نامه با موفقیت ثبت شد.\nشماره اندیکاتور: ${created.number}\nعنوان: $title';
