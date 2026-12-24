@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "jurisdiction_default": "IR",
+  "notice_fa": "این فایل فقط فهرست اولیه منابع رسمی برای جست‌وجو است؛ متن قوانین را شامل نمی‌شود و به‌تنهایی به‌معنی بانک قوانین کامل یا به‌روز نیست. اعتبار و نشانی هر منبع باید هنگام استفاده بررسی شود.",
+  "sources": [
+    {"id":"official_gazette","name_fa":"روزنامه رسمی جمهوری اسلامی ایران","domain":"rrk.ir","url":"https://www.rrk.ir/","coverage":["قوانین منتشرشده","آیین‌نامه‌ها","مصوبات و آگهی‌های رسمی"],"priority":1},
+    {"id":"dotic","name_fa":"پایگاه ملی اطلاع‌رسانی قوانین و مقررات کشور","domain":"dotic.ir","url":"https://dotic.ir/","coverage":["قوانین و مقررات","اصلاحیه‌ها","وضعیت اعتبار مقررات"],"priority":1},
+    {"id":"parliament","name_fa":"مجلس شورای اسلامی","domain":"parliran.ir","url":"https://www.parliran.ir/","coverage":["طرح‌ها و لوایح","مصوبات مجلس","اطلاعات تقنینی"],"priority":2},
+    {"id":"tax","name_fa":"سازمان امور مالیاتی کشور","domain":"intamedia.ir","url":"https://www.intamedia.ir/","coverage":["اطلاعیه‌ها","دستورالعمل‌ها و بخشنامه‌های مالیاتی","خدمات مالیاتی"],"priority":1},
+    {"id":"social_security","name_fa":"سازمان تأمین اجتماعی","domain":"tamin.ir","url":"https://www.tamin.ir/","coverage":["بخشنامه‌ها و دستورالعمل‌های بیمه‌ای","قواعد اجرایی تأمین اجتماعی"],"priority":1},
+    {"id":"labor","name_fa":"وزارت تعاون، کار و رفاه اجتماعی","domain":"mcls.gov.ir","url":"https://www.mcls.gov.ir/","coverage":["قانون کار و مقررات اجرایی","روابط کار","بخشنامه‌ها و اطلاعیه‌ها"],"priority":1},
+    {"id":"central_bank","name_fa":"بانک مرکزی جمهوری اسلامی ایران","domain":"cbi.ir","url":"https://www.cbi.ir/","coverage":["مقررات پولی و بانکی","بخشنامه‌های بانکی","شاخص‌ها و نرخ‌های رسمی"],"priority":1},
+    {"id":"securities","name_fa":"سازمان بورس و اوراق بهادار","domain":"seo.ir","url":"https://www.seo.ir/","coverage":["مقررات بازار سرمایه","دستورالعمل‌ها و اطلاعیه‌ها"],"priority":1},
+    {"id":"judiciary","name_fa":"قوه قضائیه","domain":"eadl.ir","url":"https://www.eadl.ir/","coverage":["خدمات قضایی و اطلاع‌رسانی رسمی"],"priority":2}
+  ],
+  "maintenance": {
+    "requires_human_review": true,
+    "last_verified": null,
+    "update_policy": "هر بار پیش از استناد، منبع رسمی و نسخه جاری بررسی شود؛ تاریخ بررسی و شناسه سند ثبت شود."
+  }
+}
