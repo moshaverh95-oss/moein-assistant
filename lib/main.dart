@@ -88,7 +88,7 @@ class DashboardPage extends StatelessWidget {
         },
       ),
       const Card(child: ListTile(leading: Icon(Icons.mic, color: Color(0xFF3977E8)), title: Text('گفت‌وگوی صوتی'), subtitle: Text('در بخش گفت‌وگو، دکمه میکروفون را برای تبدیل گفتار به متن بزن.'))),
-      const Card(child: ListTile(leading: Icon(Icons.cloud_outlined, color: Color(0xFF3977E8)), title: Text('اتصال هوش مصنوعی اختیاری'), subtitle: Text('برای پاسخ آنلاین باید کلید API شخصی را در تنظیمات وارد کنی. هزینه سرویس خارج از برنامه محاسبه می‌شود.'))),
+      const Card(child: ListTile(leading: Icon(Icons.cloud_outlined, color: Color(0xFF3977E8)), title: Text('هوش مصنوعی آنلاین اختیاری'), subtitle: Text('امکانات اصلی معین محلی و بدون هزینه API فعال‌اند. برای پاسخ مولد آنلاین می‌توانی کلید Gemini را از Google AI Studio وارد کنی؛ سهمیه رایگان محدود و وابسته به حساب و مدل است.'))),
       const Padding(padding: EdgeInsets.all(8), child: Text('نسخه توسعه‌ای ۰.۵.۱ · برخی قابلیت‌های سیستمی مانند بیدارباش دقیق، تماس و کنترل وای‌فای هنوز در این نسخه پیاده‌سازی نشده‌اند.', style: TextStyle(color: Colors.black54, fontSize: 12))),
     ]);
   }
@@ -169,7 +169,7 @@ class _ChatPageState extends State<ChatPage> {
   }
   @override Widget build(BuildContext context) => Column(children: [
     if (_lines.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: Row(children: [const Expanded(child: Text('گفت‌وگوی جاری', style: TextStyle(fontWeight: FontWeight.w600))), TextButton.icon(onPressed: _askToSave, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره با اجازه من'))])),
-    Expanded(child: _lines.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('سلام معین! پیام خود را بنویس یا میکروفون را بزن. برای پاسخ هوشمند آنلاین، کلید API را در تنظیمات وارد کن.'))) : ListView.builder(padding: const EdgeInsets.all(14), itemCount: _lines.length, itemBuilder: (c,i) { final l = _lines[i]; return Align(alignment: l.mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 340), decoration: BoxDecoration(color: l.mine ? Colors.white : const Color(0xFFE1EBFF), borderRadius: BorderRadius.circular(14)), child: SelectableText(l.text))); })),
+    Expanded(child: _lines.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('سلام معین! پیام خود را بنویس یا میکروفون را بزن. برای پاسخ آنلاین، در صورت فعال بودن سهمیه رایگان Gemini، کلید Gemini را در تنظیمات وارد کن.'))) : ListView.builder(padding: const EdgeInsets.all(14), itemCount: _lines.length, itemBuilder: (c,i) { final l = _lines[i]; return Align(alignment: l.mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 340), decoration: BoxDecoration(color: l.mine ? Colors.white : const Color(0xFFE1EBFF), borderRadius: BorderRadius.circular(14)), child: SelectableText(l.text))); })),
     if (_busy) const LinearProgressIndicator(minHeight: 2),
     SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [IconButton.filledTonal(onPressed: _listen, icon: Icon(_listening ? Icons.stop : Icons.mic), tooltip: 'گفتار فارسی'), const SizedBox(width: 6), Expanded(child: TextField(controller: _input, minLines: 1, maxLines: 4, textInputAction: TextInputAction.send, onSubmitted: (_) => _send(), decoration: const InputDecoration(hintText: 'پیامت را بنویس...', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14)), borderSide: BorderSide.none)))), const SizedBox(width: 8), IconButton.filled(onPressed: _busy ? null : _send, icon: const Icon(Icons.send))]))),
   ]);
@@ -555,7 +555,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _save() async {
     if (_key.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا کلید API را وارد کن.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا کلید Gemini API را وارد کن.')));
       return;
     }
     try {
@@ -573,7 +573,7 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _testingApi = true);
     try {
       await AiService.instance.testConnection();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتصال API موفق است؛ پاسخ‌گویی آنلاین آماده استفاده است.')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتصال Gemini موفق است؛ پاسخ‌گویی آنلاین آماده استفاده است.')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 7), content: Text(e.toString().replaceFirst('Exception: ', ''))));
     } finally {
@@ -582,14 +582,14 @@ class _SettingsPageState extends State<SettingsPage> {
   }
   Future<void> _remove() async { await AiService.instance.clearApiKey(); await _load(); }
   @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-    const Text('اتصال اختیاری به ChatGPT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const SizedBox(height: 8),
-    const Text('برای استفاده از پاسخ آنلاین، کلید API شخصی خودت را وارد کن. این سرویس رایگان نامحدود نیست و هزینه مصرف را ارائه‌دهنده API دریافت می‌کند. کلید فقط در فضای امن گوشی نگهداری می‌شود؛ با این حال استفاده مستقیم از کلید در اپلیکیشن موبایل ریسک افشای آن دارد. برای امنیت سازمانی، واسط سرور امن توصیه می‌شود.'), const SizedBox(height: 12),
-    TextField(controller: _key, obscureText: true, decoration: const InputDecoration(labelText: 'کلید API', border: OutlineInputBorder())), const SizedBox(height: 8), FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('ذخیره کلید')),
+    const Text('اتصال اختیاری به Google Gemini', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const SizedBox(height: 8),
+    const Text('برای پاسخ آنلاین، کلید Gemini API را از Google AI Studio دریافت و اینجا وارد کن. طرح رایگان برای برخی حساب‌ها و مدل‌ها بدون کارت بانکی در دسترس است، اما سهمیه و دسترسی تضمین‌شده یا نامحدود نیست. در طرح رایگان، داده‌های ارسالی ممکن است طبق شرایط Google برای بهبود محصولات بررسی یا استفاده شوند؛ اطلاعات محرمانه مالی، خانوادگی و حقوقی را ارسال نکن. کلید در فضای امن گوشی نگهداری می‌شود، اما ذخیره کلید در اپ موبایل ریسک استخراج دارد.'), const SizedBox(height: 12),
+    TextField(controller: _key, obscureText: true, decoration: const InputDecoration(labelText: 'کلید Gemini API', border: OutlineInputBorder())), const SizedBox(height: 8), FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('ذخیره کلید')),
     if (!_loading) ...[
       ListTile(
         leading: Icon(_configured ? Icons.cloud_done : Icons.cloud_off),
-        title: Text(_configured ? 'کلید API در گوشی ذخیره شده است' : 'کلید API در گوشی پیدا نشد'),
-        subtitle: Text(_configured ? 'برای اطمینان از اعتبار کلید، اتصال را آزمایش کن.' : 'اگر قبلاً کلید را وارد کرده بودی، ممکن است پس از نصب مجدد یا تغییر امضای برنامه پاک شده باشد؛ دوباره ذخیره‌اش کن.'),
+        title: Text(_configured ? 'کلید Gemini API در گوشی ذخیره شده است' : 'کلید Gemini API در گوشی پیدا نشد'),
+        subtitle: Text(_configured ? 'برای بررسی دسترسی پروژه و سهمیه، اتصال Gemini را آزمایش کن.' : 'اگر قبلاً کلید را وارد کرده بودی، ممکن است پس از نصب مجدد یا تغییر امضای برنامه پاک شده باشد؛ دوباره ذخیره‌اش کن.'),
         trailing: _configured ? TextButton(onPressed: _remove, child: const Text('حذف کلید')) : null,
       ),
       if (_configured) FilledButton.tonalIcon(
