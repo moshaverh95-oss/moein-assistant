@@ -33,5 +33,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/knowledge/
     - assets/tts/vits-piper-fa_IR-gyro-medium/
     - assets/tts/vits-piper-fa_IR-gyro-medium/espeak-ng-data/
