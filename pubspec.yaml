@@ -1,7 +1,7 @@
 name: moein_assistant
 description: MOEIN personal assistant - offline-first Android MVP.
 publish_to: 'none'
-version: 0.5.1+6
+version: 0.6.0+7
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
