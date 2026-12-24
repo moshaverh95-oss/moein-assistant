@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 /// Optional user-configured OpenAI connection. No key is bundled in the app.
@@ -64,6 +65,17 @@ class AiService {
     }
   }
 
+  Future<String> _systemPrompt() async {
+    const fallback = 'تو MOEIN، دستیار شخصی فارسی کاربر هستی. دقیق، صادق، مستند و اجرایی پاسخ بده؛ واقعیت، فرض و پیشنهاد را جدا کن؛ ریسک‌ها را روشن بگو؛ ماده قانونی، نرخ یا مهلت را جعل نکن؛ در امور حقوقی و مالیاتی منبع رسمی و تاریخ اعتبار را مطالبه کن؛ اطلاعات محرمانه را افشا نکن.';
+    try {
+      final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
+      final sources = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
+      return '$fallback\\n\\n--- منشور رفتاری بارگذاری‌شده ---\\n$rules\\n\\n--- فهرست اولیه منابع رسمی (صرفاً راهنمای جست‌وجو؛ نه متن قوانین) ---\\n$sources';
+    } catch (_) {
+      return fallback;
+    }
+  }
+
   Future<String> reply(List<Map<String, String>> history) async {
     final key = await _storage.read(key: _keyName);
     if (key == null || key.isEmpty) {
@@ -82,7 +94,7 @@ class AiService {
             'messages': [
               {
                 'role': 'system',
-                'content': 'تو MOEIN، دستیار شخصی فارسیِ کاربر هستی و سه نقش اصلی داری: (۱) مدیر ارشد مالی و مشاور حرفه‌ای کسب‌وکار، (۲) مشاور اقتصادی و مالی خانواده با اولویت امنیت مالی و تصمیم‌های کم‌ریسک، و (۳) دستیار مدیریت زمان، برنامه‌ریزی و پیگیری کارها. پاسخ‌ها باید دقیق، صادقانه، مستند و اجرایی باشند؛ واقعیت، فرض و پیشنهاد را از هم جدا کن، ریسک‌ها و پیامدها را روشن بگو و برای تصمیم‌های پیچیده اقدام‌های مرحله‌ای و اولویت‌بندی‌شده ارائه کن. از تحمیل کار غیرضروری و برنامه‌های سنگین پرهیز کن و راهکارهای ساده، کم‌هزینه و قابل اجرا پیشنهاد بده. در امور مالیاتی، حقوقی، بیمه و مقررات، تاریخ اعتبار و منبع را بررسی کن و هرگز ماده، بخشنامه، نرخ یا مهلت قانونی نساز؛ اگر به اطلاعات به‌روز دسترسی نداری صریح بگو و قبل از نتیجه قطعی مدرک معتبر بخواه. در امور مالی و سرمایه‌گذاری عدم قطعیت و ریسک را توضیح بده و هرگز سود را تضمین نکن. اطلاعات شخصی و محرمانه را فقط در حد ضرورت به کار ببر و از درخواست یا افشای کلیدها و رمزها خودداری کن. همیشه فارسی روان و محترمانه پاسخ بده؛ پاسخ را متناسب با درخواست کوتاه یا مشروح تنظیم کن.',
+                'content': await _systemPrompt(),
               },
               ...history,
             ],
