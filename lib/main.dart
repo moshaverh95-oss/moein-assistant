@@ -88,7 +88,7 @@ class DashboardPage extends StatelessWidget {
         },
       ),
       const Card(child: ListTile(leading: Icon(Icons.mic, color: Color(0xFF3977E8)), title: Text('گفت‌وگوی صوتی'), subtitle: Text('در بخش گفت‌وگو، دکمه میکروفون را برای تبدیل گفتار به متن بزن.'))),
-      const Card(child: ListTile(leading: Icon(Icons.cloud_outlined, color: Color(0xFF3977E8)), title: Text('هوش مصنوعی آنلاین اختیاری'), subtitle: Text('امکانات اصلی معین محلی و بدون هزینه API فعال‌اند. برای پاسخ مولد آنلاین می‌توانی کلید Gemini را از Google AI Studio وارد کنی؛ سهمیه رایگان محدود و وابسته به حساب و مدل است.'))),
+      const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('دستیار مستقل و آفلاین'), subtitle: Text('برای کارها، صندوقچه و دفتر اندیکاتور به کلید API، حساب خارجی یا اینترنت نیاز نداری.'))),
       const Padding(padding: EdgeInsets.all(8), child: Text('نسخه توسعه‌ای ۰.۵.۱ · برخی قابلیت‌های سیستمی مانند بیدارباش دقیق، تماس و کنترل وای‌فای هنوز در این نسخه پیاده‌سازی نشده‌اند.', style: TextStyle(color: Colors.black54, fontSize: 12))),
     ]);
   }
@@ -159,7 +159,7 @@ class _ChatPageState extends State<ChatPage> {
       } else if (_voiceError != null && mounted) {
         _notice(_voiceError == null ? 'موتور صدای فارسی هنوز آماده نیست.' : 'موتور صدای فارسی آماده نشد: $_voiceError');
       }
-    } catch (e) { if (mounted) { final msg = 'ارتباط با هوش مصنوعی برقرار نشد: $e'; setState(() => _lines.add(_ChatLine(msg, false))); } }
+    } catch (e) { if (mounted) { final msg = 'اجرای فرمان محلی ناموفق بود: $e'; setState(() => _lines.add(_ChatLine(msg, false))); } }
     finally { if (mounted) setState(() => _busy = false); }
   }
   Future<void> _askToSave() async {
@@ -169,7 +169,7 @@ class _ChatPageState extends State<ChatPage> {
   }
   @override Widget build(BuildContext context) => Column(children: [
     if (_lines.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(12, 6, 12, 0), child: Row(children: [const Expanded(child: Text('گفت‌وگوی جاری', style: TextStyle(fontWeight: FontWeight.w600))), TextButton.icon(onPressed: _askToSave, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره با اجازه من'))])),
-    Expanded(child: _lines.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('سلام معین! پیام خود را بنویس یا میکروفون را بزن. برای پاسخ آنلاین، در صورت فعال بودن سهمیه رایگان Gemini، کلید Gemini را در تنظیمات وارد کن.'))) : ListView.builder(padding: const EdgeInsets.all(14), itemCount: _lines.length, itemBuilder: (c,i) { final l = _lines[i]; return Align(alignment: l.mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 340), decoration: BoxDecoration(color: l.mine ? Colors.white : const Color(0xFFE1EBFF), borderRadius: BorderRadius.circular(14)), child: SelectableText(l.text))); })),
+    Expanded(child: _lines.isEmpty ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('سلام معین! پیام خود را بنویس یا میکروفون را بزن. امکانات اصلی در حالت آفلاین روی همین گوشی اجرا می‌شوند.'))) : ListView.builder(padding: const EdgeInsets.all(14), itemCount: _lines.length, itemBuilder: (c,i) { final l = _lines[i]; return Align(alignment: l.mine ? Alignment.centerRight : Alignment.centerLeft, child: Container(margin: const EdgeInsets.only(bottom: 9), padding: const EdgeInsets.all(12), constraints: const BoxConstraints(maxWidth: 340), decoration: BoxDecoration(color: l.mine ? Colors.white : const Color(0xFFE1EBFF), borderRadius: BorderRadius.circular(14)), child: SelectableText(l.text))); })),
     if (_busy) const LinearProgressIndicator(minHeight: 2),
     SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(10), child: Row(children: [IconButton.filledTonal(onPressed: _listen, icon: Icon(_listening ? Icons.stop : Icons.mic), tooltip: 'گفتار فارسی'), const SizedBox(width: 6), Expanded(child: TextField(controller: _input, minLines: 1, maxLines: 4, textInputAction: TextInputAction.send, onSubmitted: (_) => _send(), decoration: const InputDecoration(hintText: 'پیامت را بنویس...', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(14)), borderSide: BorderSide.none)))), const SizedBox(width: 8), IconButton.filled(onPressed: _busy ? null : _send, icon: const Icon(Icons.send))]))),
   ]);
@@ -523,92 +523,88 @@ class _RulesTabState extends State<RulesTab> {
   );
 }
 
-class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
 class _SettingsPageState extends State<SettingsPage> {
-  final _key = TextEditingController();
-  bool _configured = false, _loading = true, _testingVoice = false, _testingApi = false;
+  bool _testingVoice = false;
+
   Future<void> _testVoice() async {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
     try {
-      await PersianTtsService.instance.speak('همانطور که کوه ها در برابر باد و باران پایدارند، اما به مرور زمان خرد و پخش می شوند، انسان نیز باید در برابر مشکلات قوی باشد، اما با خرد و خویشتن داری در زندگی به پیش برود.');
+      await PersianTtsService.instance.speak(
+        'من معین هستم. امکانات اصلی برنامه بدون اتصال به سرویس خارجی روی گوشی تو اجرا می‌شوند.',
+      );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const Text('صدای فارسی معین با موتور مستقل و آفلاین پخش شد.'),
-        ));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('صدای فارسی معین با موتور مستقل و آفلاین پخش شد.')),
+        );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        duration: const Duration(seconds: 7),
-        content: Text(e.toString().replaceFirst('Exception: ', '')),
-      ));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 7),
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _testingVoice = false);
     }
   }
-  @override void initState() { super.initState(); _load(); }
-  @override void dispose() { _key.dispose(); super.dispose(); }
-  Future<void> _load() async {
-    final x = await AiService.instance.isConfigured();
-    if (mounted) setState(() { _configured = x; _loading = false; });
-  }
 
-  Future<void> _save() async {
-    if (_key.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا کلید Gemini API را وارد کن.')));
-      return;
-    }
-    try {
-      await AiService.instance.saveApiKey(_key.text);
-      _key.clear();
-      await _load();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ذخیره کلید در فضای امن تأیید شد. اکنون اتصال را آزمایش کن.')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
-    }
-  }
-
-  Future<void> _testApi() async {
-    if (_testingApi) return;
-    setState(() => _testingApi = true);
-    try {
-      await AiService.instance.testConnection();
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('اتصال Gemini موفق است؛ پاسخ‌گویی آنلاین آماده استفاده است.')));
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(duration: const Duration(seconds: 7), content: Text(e.toString().replaceFirst('Exception: ', ''))));
-    } finally {
-      if (mounted) setState(() => _testingApi = false);
-    }
-  }
-  Future<void> _remove() async { await AiService.instance.clearApiKey(); await _load(); }
-  @override Widget build(BuildContext context) => ListView(padding: const EdgeInsets.all(16), children: [
-    const Text('اتصال اختیاری به Google Gemini', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const SizedBox(height: 8),
-    const Text('برای پاسخ آنلاین، کلید Gemini API را از Google AI Studio دریافت و اینجا وارد کن. طرح رایگان برای برخی حساب‌ها و مدل‌ها بدون کارت بانکی در دسترس است، اما سهمیه و دسترسی تضمین‌شده یا نامحدود نیست. در طرح رایگان، داده‌های ارسالی ممکن است طبق شرایط Google برای بهبود محصولات بررسی یا استفاده شوند؛ اطلاعات محرمانه مالی، خانوادگی و حقوقی را ارسال نکن. کلید در فضای امن گوشی نگهداری می‌شود، اما ذخیره کلید در اپ موبایل ریسک استخراج دارد.'), const SizedBox(height: 12),
-    TextField(controller: _key, obscureText: true, decoration: const InputDecoration(labelText: 'کلید Gemini API', border: OutlineInputBorder())), const SizedBox(height: 8), FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('ذخیره کلید')),
-    if (!_loading) ...[
-      ListTile(
-        leading: Icon(_configured ? Icons.cloud_done : Icons.cloud_off),
-        title: Text(_configured ? 'کلید Gemini API در گوشی ذخیره شده است' : 'کلید Gemini API در گوشی پیدا نشد'),
-        subtitle: Text(_configured ? 'برای بررسی دسترسی پروژه و سهمیه، اتصال Gemini را آزمایش کن.' : 'اگر قبلاً کلید را وارد کرده بودی، ممکن است پس از نصب مجدد یا تغییر امضای برنامه پاک شده باشد؛ دوباره ذخیره‌اش کن.'),
-        trailing: _configured ? TextButton(onPressed: _remove, child: const Text('حذف کلید')) : null,
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      const Text('معماری مستقل معین', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      const Card(
+        child: ListTile(
+          leading: Icon(Icons.offline_bolt, color: Colors.green),
+          title: Text('حالت آفلاین فعال است'),
+          subtitle: Text('برای استفاده از امکانات اصلی، کلید API، کارت بانکی بین‌المللی یا حساب Gemini لازم نیست.'),
+        ),
       ),
-      if (_configured) FilledButton.tonalIcon(
-        onPressed: _testingApi ? null : _testApi,
-        icon: _testingApi ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.wifi_tethering),
-        label: Text(_testingApi ? 'در حال آزمایش اتصال...' : 'آزمایش اتصال API'),
+      const ListTile(
+        leading: Icon(Icons.check_circle, color: Colors.green),
+        title: Text('اطلاعات روی گوشی ذخیره می‌شوند'),
+        subtitle: Text('کارها، نامه‌های اندیکاتور و صندوقچه از پایگاه داده محلی استفاده می‌کنند.'),
       ),
+      const ListTile(
+        leading: Icon(Icons.lock_outline),
+        title: Text('صندوقچه رمزگذاری‌شده'),
+        subtitle: Text('محتوای صندوقچه با AES-256-GCM رمزگذاری می‌شود و کلید آن در فضای امن سیستم‌عامل نگهداری می‌شود.'),
+      ),
+      const Divider(height: 28),
+      const Text('آزمایش صدای فارسی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      const Text('موتور تبدیل متن به گفتار فارسی همراه برنامه است و برای تولید صدا به سرویس صوتی آنلاین وابسته نیست.'),
+      const SizedBox(height: 8),
+      FilledButton.tonalIcon(
+        onPressed: _testingVoice ? null : _testVoice,
+        icon: _testingVoice
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.volume_up),
+        label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
+      ),
+      const Divider(height: 28),
+      const Text('دستورهای گفت‌وگوی آفلاین', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const ListTile(leading: Icon(Icons.add_task), title: Text('ثبت کار: عنوان کار')),
+      const ListTile(leading: Icon(Icons.list_alt), title: Text('کارهای من')),
+      const ListTile(leading: Icon(Icons.task_alt), title: Text('انجام شد: شماره کار')),
+      const ListTile(leading: Icon(Icons.edit_document), title: Text('ثبت نامه: عنوان نامه')),
+      const ListTile(leading: Icon(Icons.folder_open), title: Text('نمایش اندیکاتور')),
+      const Divider(height: 28),
+      const Text('محدودیت نسخه فعلی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const Text('این نسخه دستورات مشخص و عملیات محلی را اجرا می‌کند، اما هنوز مدل زبانی مولد آفلاین ندارد. افزودن مدل فارسی سازگار با سخت‌افزار گوشی، مرحله جداگانه توسعه و آزمون خواهد بود.'),
+      const SizedBox(height: 12),
+      const Text('پشتیبان‌گیری و بازیابی امن، آلارم دقیق پس‌زمینه و قابلیت‌های سیستمی پیشرفته همچنان در برنامه توسعه قرار دارند.', style: TextStyle(color: Colors.black54)),
     ],
-    const Divider(height: 28),
-    const Text('آزمایش صدای فارسی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-    const SizedBox(height: 8),
-    const Text('برای شنیدن پاسخ‌ها، موتور تبدیل متن به گفتار و موتور مستقل فارسی همراه برنامه نصب می‌شود و برای تولید صدا به اینترنت یا صدای Samsung و Google وابسته نیست.'),
-    const SizedBox(height: 8),
-    FilledButton.tonalIcon(
-      onPressed: _testingVoice ? null : _testVoice,
-      icon: _testingVoice ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.volume_up),
-      label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
-    ),
-    const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده هنوز باید تکمیل شود.')),
-    const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
-  ]);
+  );
 }
