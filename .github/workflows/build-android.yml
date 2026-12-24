@@ -110,6 +110,7 @@ jobs:
 
       - name: Configure and validate private release signing
         id: signing
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -135,8 +136,6 @@ jobs:
             echo "valid=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "valid=true" >> "$GITHUB_OUTPUT"
-
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -202,6 +201,7 @@ jobs:
           p.write_text(s)
           print(f'Configured private release signing in {p}')
           PY
+          echo "valid=true" >> "$GITHUB_OUTPUT"
 
       - name: Download and verify offline Persian Gyro voice model
         shell: bash
@@ -265,8 +265,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: moein-android-apks
-          path: |
-            build/app/outputs/flutter-apk/app-debug.apk
-            build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed release APK
+        if: steps.signing.outputs.valid == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: moein-android-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
