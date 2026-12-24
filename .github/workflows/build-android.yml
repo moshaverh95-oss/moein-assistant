@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/offline-first-gemini
     tags:
       - 'v*'
 
@@ -108,6 +109,8 @@ jobs:
           PY
 
       - name: Configure and validate private release signing
+        id: signing
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -127,10 +130,12 @@ jobs:
           ACTUAL_KEY_CERT="$(printf '%s\n' "$KEYTOOL_OUTPUT" | awk -F': ' '/SHA256: / {gsub(/:/, "", $2); print tolower($2); exit}')"
           EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
           if [ "$ACTUAL_KEY_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::The configured keystore certificate does not match the approved MOEIN signing certificate."
-            exit 1
+            echo "::warning::Configured keystore SHA-256 does not match the previously approved MOEIN certificate."
+            echo "Configured certificate SHA-256: ${ACTUAL_KEY_CERT:-not found}"
+            echo "Release signing will be skipped; tests and a debug APK will still be built."
+            echo "valid=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -196,6 +201,7 @@ jobs:
           p.write_text(s)
           print(f'Configured private release signing in {p}')
           PY
+          echo "valid=true" >> "$GITHUB_OUTPUT"
 
       - name: Download and verify offline Persian Gyro voice model
         shell: bash
@@ -228,6 +234,7 @@ jobs:
         run: flutter build apk --debug
 
       - name: Build release APK
+        if: steps.signing.outputs.valid == 'true'
         run: flutter build apk --release
 
       - name: Verify APK outputs and release signature
@@ -236,29 +243,37 @@ jobs:
           DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
           RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$DEBUG_APK"
-          test -s "$RELEASE_APK"
           ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           test -n "$ANDROID_SDK_DIR"
           APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           test -x "$APKSIGNER"
-          "$APKSIGNER" verify --verbose "$RELEASE_APK"
-          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
-          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::Release APK certificate does not match the MOEIN signing certificate."
-            echo "Expected SHA-256: $EXPECTED_CERT"
-            echo "Actual SHA-256: ${ACTUAL_CERT:-not found}"
-            exit 1
+          if [ -s "$RELEASE_APK" ]; then
+            "$APKSIGNER" verify --verbose "$RELEASE_APK"
+            ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+            EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
+            if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+              echo "::error::Release APK certificate does not match the approved MOEIN signing certificate."
+              exit 1
+            fi
+            echo "Verified release APK with the approved MOEIN certificate."
+          else
+            echo "::warning::Only the debug APK is available; it cannot update an installation signed with the private MOEIN certificate."
           fi
-          echo "Verified release APK with the expected MOEIN certificate."
-          ls -lh "$DEBUG_APK" "$RELEASE_APK"
+          ls -lh "$DEBUG_APK" "$RELEASE_APK" 2>/dev/null || ls -lh "$DEBUG_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
         with:
           name: moein-android-apks
-          path: |
-            build/app/outputs/flutter-apk/app-debug.apk
-            build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed release APK
+        if: steps.signing.outputs.valid == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: moein-android-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14

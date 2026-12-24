@@ -1,152 +1,116 @@
-import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart';
 
-/// Optional user-configured OpenAI connection. No key is bundled in the app.
+import 'local_store.dart';
+
+/// Contract for assistant engines. Future on-device language models can be
+/// added here without coupling the app UI or local data layer to a vendor.
+abstract interface class AiProvider {
+  Future<String> reply(List<Map<String, String>> history);
+}
+
+/// Deterministic offline assistant for core app workflows.
+///
+/// This is intentionally not described as a generative LLM: it handles known
+/// commands and guides users to local features. Unknown free-form questions
+/// receive an honest capability notice instead of fabricated answers.
+class LocalAssistantProvider implements AiProvider {
+  LocalAssistantProvider({LocalStore? store}) : _store = store ?? LocalStore.instance;
+
+  final LocalStore _store;
+
+  String _normalizeDigits(String value) {
+    const fa = '۰۱۲۳۴۵۶۷۸۹';
+    const ar = '٠١٢٣٤٥٦٧٨٩';
+    var result = value;
+    for (var i = 0; i < 10; i++) {
+      result = result.replaceAll(fa[i], '$i').replaceAll(ar[i], '$i');
+    }
+    return result;
+  }
+
+  @override
+  Future<String> reply(List<Map<String, String>> history) async {
+    final raw = history.isEmpty ? '' : (history.last['content'] ?? '').trim();
+    final question = raw.toLowerCase();
+
+    if (question.isEmpty) {
+      return 'معین در حالت آفلاین فعال است. می‌توانی کارها و نامه‌ها را ثبت و پیگیری کنی یا از صندوقچه استفاده کنی.';
+    }
+
+    if (RegExp(r'^(سلام|درود|وقت بخیر)').hasMatch(question)) {
+      return 'سلام، من معین هستم. هسته آفلاین فعال است؛ اطلاعات و عملیات اصلی روی همین گوشی انجام می‌شود.';
+    }
+
+    final addTask = RegExp(r'^(?:ثبت کار|افزودن کار|کار جدید)\s*[:：-]\s*(.+)$').firstMatch(raw);
+    if (addTask != null) {
+      final title = addTask.group(1)!.trim();
+      if (title.isEmpty) return 'عنوان کار خالی است. نمونه: ثبت کار: پیگیری فاکتورهای خرید';
+      final id = await _store.addTask(title);
+      return 'کار با موفقیت روی گوشی ثبت شد.\nشماره پیگیری: $id\nعنوان: $title';
+    }
+
+    if (question == 'کارهای من' || question.contains('فهرست کارها') || question.contains('نمایش کارها')) {
+      final tasks = await _store.getTasks();
+      if (tasks.isEmpty) return 'هنوز کاری ثبت نکرده‌ای. برای ثبت کار بنویس: ثبت کار: عنوان کار';
+      final open = tasks.where((task) => !task.done).toList();
+      final done = tasks.where((task) => task.done).length;
+      final lines = open.take(15).map((task) => '• #${task.id} ـ ${task.title}').join('\n');
+      return 'کارهای باز: ${open.length} · انجام‌شده: $done\n${lines.isEmpty ? 'همه کارها انجام شده‌اند.' : lines}';
+    }
+
+    final doneMatch = RegExp(r'^(?:انجام شد|اتمام کار|تکمیل کار)\s*[:#：-]?\s*(\d+)$').firstMatch(_normalizeDigits(raw));
+    if (doneMatch != null) {
+      final id = int.parse(doneMatch.group(1)!);
+      final tasks = await _store.getTasks();
+      if (!tasks.any((task) => task.id == id)) return 'کاری با شماره $id پیدا نشد. برای دیدن شماره‌ها بنویس: کارهای من';
+      await _store.setTaskDone(id, true);
+      return 'وضعیت کار شماره $id به «انجام‌شده» تغییر کرد.';
+    }
+
+    final addLetter = RegExp(r'^(?:ثبت نامه|ثبت اندیکاتور)\s*[:：-]\s*(.+)$').firstMatch(raw);
+    if (addLetter != null) {
+      final title = addLetter.group(1)!.trim();
+      if (title.isEmpty) return 'عنوان نامه خالی است. نمونه: ثبت نامه: پاسخ به درخواست اداره مالیات';
+      final id = await _store.addLetter(title: title, category: 'عمومی');
+      final letters = await _store.searchLetters('');
+      final matches = letters.where((letter) => letter.id == id).toList();
+      final created = matches.isEmpty ? null : matches.first;
+      return created == null
+          ? 'نامه ثبت شد. شناسه داخلی: $id'
+          : 'نامه با موفقیت ثبت شد.\nشماره اندیکاتور: ${created.number}\nعنوان: $title';
+    }
+
+    if (question.contains('اندیکاتور') || question.contains('نامه')) {
+      final letters = await _store.searchLetters('');
+      if (letters.isEmpty) return 'دفتر اندیکاتور هنوز نامه‌ای ندارد. برای ثبت بنویس: ثبت نامه: عنوان نامه';
+      final lines = letters.take(10).map((letter) => '• ${letter.number} ـ ${letter.title}').join('\n');
+      return 'آخرین نامه‌های ثبت‌شده:\n$lines';
+    }
+
+    if (question.contains('صندوقچه')) {
+      return 'صندوقچه برای ذخیره و بازیابی یادداشت‌ها و گفت‌وگوهای مورد تأیید توست. ذخیره گفت‌وگو فقط پس از تأیید خودت انجام می‌شود.';
+    }
+
+    if (question.contains('قانون') || question.contains('لایحه')) {
+      return 'بخش «قوانین» منشور رفتاری و فهرست منابع رسمی را به‌صورت آفلاین نگه می‌دارد. این نسخه هنوز مدل زبانی یا پایگاه کامل قوانین ندارد؛ بنابراین متن لایحه یا استناد قانونی را بدون بررسی منبع معتبر تولید نمی‌کند.';
+    }
+
+    if (question.contains('یادآور') || question.contains('وظیفه')) {
+      return 'برای ثبت یک کار، بنویس: ثبت کار: عنوان کار\nبرای دیدن فهرست بنویس: کارهای من\nبرای انجام‌شده‌کردن یک کار، بنویس: انجام شد: شماره کار';
+    }
+
+    return 'معین در حالت کاملاً آفلاین فعال است و برای کارهای ثبت‌شده، صندوقچه و دفتر اندیکاتور به اینترنت یا کلید API نیاز ندارد. این نسخه هنوز مدل زبانی مولد روی گوشی ندارد؛ بنابراین نمی‌خواهم پاسخ تخصصی یا حقوقیِ ساختگی بدهم.\n\nدستورهای قابل استفاده:\n• ثبت کار: عنوان\n• کارهای من\n• انجام شد: شماره کار\n• ثبت نامه: عنوان\n• نمایش اندیکاتور';
+  }
+}
+
 class AiService {
   AiService._();
-  static final instance = AiService._();
-  static const _storage = FlutterSecureStorage();
-  static const _keyName = 'moein_openai_api_key';
+  static final AiService instance = AiService._();
 
-  Future<void> saveApiKey(String key) async {
-    final normalized = key.trim();
-    if (normalized.isEmpty) throw Exception('کلید API خالی است.');
-    await _storage.write(key: _keyName, value: normalized);
-    final saved = await _storage.read(key: _keyName);
-    if (saved != normalized) {
-      throw Exception('ذخیره کلید در فضای امن گوشی تأیید نشد.');
-    }
-  }
+  final LocalAssistantProvider _local = LocalAssistantProvider();
 
-  /// Checks that the stored credential is accepted by the API provider.
-  Future<void> testConnection() async {
-    final key = (await _storage.read(key: _keyName))?.trim();
-    if (key == null || key.isEmpty) {
-      throw Exception('کلید API در فضای امن گوشی پیدا نشد؛ آن را دوباره ذخیره کن.');
-    }
-    final response = await http.get(
-      Uri.parse('https://api.openai.com/v1/models'),
-      headers: {'Authorization': 'Bearer $key'},
-    ).timeout(const Duration(seconds: 30));
-    if (response.statusCode == 401) {
-      throw Exception('کلید API معتبر نیست یا لغو شده است.');
-    }
-    if (response.statusCode == 403) {
-      throw Exception('کلید ذخیره شده است، اما دسترسی حساب به API کافی نیست.');
-    }
-    if (response.statusCode == 429) {
-      throw Exception('سرویس محدودیت درخواست یا اعتبار حساب اعلام کرد؛ وضعیت حساب API را بررسی کن.');
-    }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('آزمایش اتصال ناموفق بود. کد HTTP: ${response.statusCode}');
-    }
-  }
+  Future<String> reply(List<Map<String, String>> history) => _local.reply(history);
 
-  Future<void> clearApiKey() async => _storage.delete(key: _keyName);
-
-  Future<bool> isConfigured() async =>
-      (await _storage.read(key: _keyName))?.isNotEmpty ?? false;
-
-  String _serviceError(http.Response response) {
-    String? code;
-    String? type;
-    String? message;
-
-    try {
-      final body = jsonDecode(response.body) as Map<String, dynamic>;
-      final error = body['error'];
-      if (error is Map<String, dynamic>) {
-        code = error['code']?.toString();
-        type = error['type']?.toString();
-        message = error['message']?.toString();
-      }
-    } catch (_) {
-      // Ignore non-JSON error bodies and use the HTTP status below.
-    }
-
-    final detail = [type, code].where((v) => v != null && v.isNotEmpty).join(' / ');
-    final suffix = detail.isEmpty ? '' : ' کد تشخیصی: $detail.';
-    switch (response.statusCode) {
-      case 401:
-        return 'کلید API معتبر نیست یا دسترسی آن تأیید نمی‌شود. کلید واردشده را در پنل ارائه‌دهنده بررسی کن.$suffix';
-      case 403:
-        return 'حساب یا کلید API اجازه استفاده از این سرویس یا مدل را ندارد. سطح دسترسی و تنظیمات پروژه را بررسی کن.$suffix';
-      case 404:
-        return 'مدل یا نشانی سرویس پیدا نشد. تنظیمات مدل API باید بررسی شود.$suffix';
-      case 429:
-        if (code == 'insufficient_quota' ||
-            type == 'insufficient_quota' ||
-            (message?.toLowerCase().contains('quota') ?? false) ||
-            (message?.toLowerCase().contains('billing') ?? false)) {
-          return 'سهمیه یا اعتبار مالی API کافی نیست. وضعیت Billing و اعتبار پروژه را در پنل ارائه‌دهنده بررسی کن.$suffix';
-        }
-        if (code == 'rate_limit_exceeded' || type == 'rate_limit_exceeded') {
-          final retryAfter = response.headers['retry-after'];
-          final waitText = retryAfter == null ? '' : ' زمان انتظار اعلام‌شده: $retryAfter ثانیه.';
-          return 'تعداد درخواست‌های API از حد مجاز بیشتر شده است. کمی صبر کن و دوباره امتحان کن.$waitText$suffix';
-        }
-        return 'سرویس API درخواست را با محدودیت 429 رد کرده است. ممکن است اعتبار حساب یا سقف تعداد درخواست‌ها کافی نباشد؛ جزئیات حساب API را بررسی کن.$suffix';
-      default:
-        if (response.statusCode >= 500) {
-          return 'سرویس هوش مصنوعی موقتاً با اختلال روبه‌رو است. چند دقیقه بعد دوباره تلاش کن. کد HTTP: ${response.statusCode}.';
-        }
-        return 'درخواست هوش مصنوعی ناموفق بود. کد HTTP: ${response.statusCode}.$suffix';
-    }
-  }
-
-  Future<String> _systemPrompt() async {
-    const fallback = 'تو MOEIN، دستیار شخصی فارسی کاربر هستی. دقیق، صادق، مستند و اجرایی پاسخ بده؛ واقعیت، فرض و پیشنهاد را جدا کن؛ ریسک‌ها را روشن بگو؛ ماده قانونی، نرخ یا مهلت را جعل نکن؛ در امور حقوقی و مالیاتی منبع رسمی و تاریخ اعتبار را مطالبه کن؛ اطلاعات محرمانه را افشا نکن.';
-    try {
-      final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
-      final sources = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
-      return '$fallback\n\n--- منشور رفتاری بارگذاری‌شده ---\n$rules\n\n--- فهرست اولیه منابع رسمی (صرفاً راهنمای جست‌وجو؛ نه متن قوانین) ---\n$sources';
-    } catch (_) {
-      return fallback;
-    }
-  }
-
-  Future<String> reply(List<Map<String, String>> history) async {
-    final key = (await _storage.read(key: _keyName))?.trim();
-    if (key == null || key.isEmpty) {
-      return 'اتصال هوش مصنوعی هنوز تنظیم نشده است. از بخش تنظیمات، کلید API خودت را وارد کن؛ بدون کلید نیز امکانات محلی معین فعال می‌مانند.';
-    }
-
-    final response = await http
-        .post(
-          Uri.parse('https://api.openai.com/v1/chat/completions'),
-          headers: {
-            'Authorization': 'Bearer $key',
-            'Content-Type': 'application/json',
-          },
-          body: jsonEncode({
-            'model': 'gpt-4o-mini',
-            'messages': [
-              {
-                'role': 'system',
-                'content': await _systemPrompt(),
-              },
-              ...history,
-            ],
-            'temperature': 0.3,
-          }),
-        )
-        .timeout(const Duration(seconds: 45));
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception(_serviceError(response));
-    }
-
-    final data = jsonDecode(response.body) as Map<String, dynamic>;
-    final choices = data['choices'];
-    if (choices is List && choices.isNotEmpty) {
-      final message = (choices.first as Map<String, dynamic>)['message'];
-      if (message is Map<String, dynamic>) {
-        final answer = message['content'];
-        if (answer is String && answer.trim().isNotEmpty) return answer.trim();
-      }
-    }
-    throw Exception('پاسخ سرویس دریافت شد، اما متن پاسخ در قالب مورد انتظار نبود.');
-  }
+  @visibleForTesting
+  LocalAssistantProvider get localProvider => _local;
 }
