@@ -16,7 +16,7 @@ class VaultEntry {
 }
 
 class MoeinTask {
-  const MoeinTask({required this.id, required this.title, required this.done, required this.createdAt, this.dueAt, this.priority = 1});
+  const MoeinTask({required this.id, required this.title, required this.done, required this.createdAt, this.dueAt, this.priority = 1, this.replacedByTaskId, this.replacesTaskId});
   final int id;
   final String title;
   final bool done;
@@ -24,6 +24,8 @@ class MoeinTask {
   final DateTime? dueAt;
   /// 0 = low, 1 = normal, 2 = high
   final int priority;
+  final int? replacedByTaskId;
+  final int? replacesTaskId;
 }
 
 class MoeinLetter {
@@ -47,10 +49,11 @@ class LocalStore {
   Future<void> initialize() async {
     if (_db != null) return;
     final dbPath = await getDatabasesPath();
-    _db = await openDatabase(p.join(dbPath, 'moein_local.db'), version: 3,
+    _db = await openDatabase(p.join(dbPath, 'moein_local.db'), version: 4,
       onCreate: (db, version) async {
         await db.execute('''CREATE TABLE vault_items (id INTEGER PRIMARY KEY AUTOINCREMENT, title_cipher TEXT NOT NULL, title_nonce TEXT NOT NULL, title_mac TEXT NOT NULL, body_cipher TEXT NOT NULL, body_nonce TEXT NOT NULL, body_mac TEXT NOT NULL, created_at TEXT NOT NULL)''');
-        await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, due_at TEXT, priority INTEGER NOT NULL DEFAULT 1)''');
+        await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, due_at TEXT, priority INTEGER NOT NULL DEFAULT 1, replaced_by_id INTEGER, replaces_task_id INTEGER)''');
+        await db.execute('CREATE INDEX idx_tasks_due_priority ON tasks(due_at, priority, done)');
         await db.execute('''CREATE TABLE letters (id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)''');
         await db.execute('CREATE INDEX idx_letters_number ON letters(number)');
       },
@@ -63,6 +66,11 @@ class LocalStore {
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE tasks ADD COLUMN due_at TEXT');
           await db.execute('ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 1');
+        }
+        if (oldVersion < 4) {
+          await db.execute('ALTER TABLE tasks ADD COLUMN replaced_by_id INTEGER');
+          await db.execute('ALTER TABLE tasks ADD COLUMN replaces_task_id INTEGER');
+          await db.execute('CREATE INDEX idx_tasks_due_priority ON tasks(due_at, priority, done)');
         }
       });
     await _loadOrCreateKey();
@@ -125,9 +133,32 @@ class LocalStore {
     }, where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> replaceTask(int oldTaskId, String newTitle, {DateTime? dueAt, required int priority}) async {
+    await initialize();
+    await _db!.transaction((txn) async {
+      final oldRows = await txn.query('tasks', columns: ['id', 'replaced_by_id'], where: 'id = ?', whereArgs: [oldTaskId], limit: 1);
+      if (oldRows.isEmpty) throw StateError('کار اصلی پیدا نشد.');
+      if (oldRows.first['replaced_by_id'] != null) throw StateError('این کار قبلاً جایگزین شده است.');
+      final newId = await txn.insert('tasks', {
+        'title': newTitle,
+        'done': 0,
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'due_at': dueAt?.toUtc().toIso8601String(),
+        'priority': priority.clamp(0, 2).toInt(),
+        'replaces_task_id': oldTaskId,
+      });
+      await txn.update('tasks', {'replaced_by_id': newId}, where: 'id = ?', whereArgs: [oldTaskId]);
+    });
+  }
+
+  Future<void> rescheduleTask(int id, DateTime dueAt) async {
+    await initialize();
+    await _db!.update('tasks', {'due_at': dueAt.toUtc().toIso8601String()}, where: 'id = ? AND replaced_by_id IS NULL', whereArgs: [id]);
+  }
+
   Future<List<MoeinTask>> getTasks() async {
     await initialize();
-    final rows = await _db!.query('tasks', orderBy: 'done ASC, CASE priority WHEN 2 THEN 0 WHEN 1 THEN 1 ELSE 2 END ASC, due_at IS NULL ASC, due_at ASC, created_at DESC');
+    final rows = await _db!.query('tasks', orderBy: 'CASE WHEN replaced_by_id IS NULL THEN 0 ELSE 1 END ASC, done ASC, CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC, due_at ASC, CASE priority WHEN 2 THEN 0 WHEN 1 THEN 1 ELSE 2 END ASC, created_at ASC');
     return rows.map((r) => MoeinTask(
       id: r['id'] as int,
       title: r['title'] as String,
@@ -135,6 +166,8 @@ class LocalStore {
       createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
       dueAt: r['due_at'] == null ? null : DateTime.parse(r['due_at'] as String).toLocal(),
       priority: (r['priority'] as int?) ?? 1,
+      replacedByTaskId: r['replaced_by_id'] as int?,
+      replacesTaskId: r['replaces_task_id'] as int?,
     )).toList();
   }
   Future<void> setTaskDone(int id, bool done) async { await initialize(); await _db!.update('tasks', {'done': done ? 1 : 0}, where: 'id = ?', whereArgs: [id]); }
