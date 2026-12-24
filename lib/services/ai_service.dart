@@ -10,8 +10,39 @@ class AiService {
   static const _storage = FlutterSecureStorage();
   static const _keyName = 'moein_openai_api_key';
 
-  Future<void> saveApiKey(String key) async =>
-      _storage.write(key: _keyName, value: key.trim());
+  Future<void> saveApiKey(String key) async {
+    final normalized = key.trim();
+    if (normalized.isEmpty) throw Exception('کلید API خالی است.');
+    await _storage.write(key: _keyName, value: normalized);
+    final saved = await _storage.read(key: _keyName);
+    if (saved != normalized) {
+      throw Exception('ذخیره کلید در فضای امن گوشی تأیید نشد.');
+    }
+  }
+
+  /// Checks that the stored credential is accepted by the API provider.
+  Future<void> testConnection() async {
+    final key = (await _storage.read(key: _keyName))?.trim();
+    if (key == null || key.isEmpty) {
+      throw Exception('کلید API در فضای امن گوشی پیدا نشد؛ آن را دوباره ذخیره کن.');
+    }
+    final response = await http.get(
+      Uri.parse('https://api.openai.com/v1/models'),
+      headers: {'Authorization': 'Bearer $key'},
+    ).timeout(const Duration(seconds: 30));
+    if (response.statusCode == 401) {
+      throw Exception('کلید API معتبر نیست یا لغو شده است.');
+    }
+    if (response.statusCode == 403) {
+      throw Exception('کلید ذخیره شده است، اما دسترسی حساب به API کافی نیست.');
+    }
+    if (response.statusCode == 429) {
+      throw Exception('سرویس محدودیت درخواست یا اعتبار حساب اعلام کرد؛ وضعیت حساب API را بررسی کن.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('آزمایش اتصال ناموفق بود. کد HTTP: ${response.statusCode}');
+    }
+  }
 
   Future<void> clearApiKey() async => _storage.delete(key: _keyName);
 
@@ -77,7 +108,7 @@ class AiService {
   }
 
   Future<String> reply(List<Map<String, String>> history) async {
-    final key = await _storage.read(key: _keyName);
+    final key = (await _storage.read(key: _keyName))?.trim();
     if (key == null || key.isEmpty) {
       return 'اتصال هوش مصنوعی هنوز تنظیم نشده است. از بخش تنظیمات، کلید API خودت را وارد کن؛ بدون کلید نیز امکانات محلی معین فعال می‌مانند.';
     }
