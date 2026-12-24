@@ -112,9 +112,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${MOEIN_KEYSTORE_BASE64:-}" ] || [ -z "${MOEIN_STORE_PASSWORD:-}" ] || [ -z "${MOEIN_KEY_ALIAS:-}" ] || [ -z "${MOEIN_KEY_PASSWORD:-}" ]; then
-            echo "MOEIN private signing secrets are not configured."
-            echo "Continuing with Flutter's generated Android debug signing config so the APK remains installable."
-            exit 0
+            echo "::error::Private MOEIN release signing is required. Configure all four MOEIN_* repository Actions secrets before building a release APK."
+            exit 1
           fi
           mkdir -p android/app/keystore
           echo "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/moein-release.jks
@@ -197,11 +196,24 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Verify APK outputs
+      - name: Verify APK outputs and release signature
         run: |
-          test -s build/app/outputs/flutter-apk/app-debug.apk
-          test -s build/app/outputs/flutter-apk/app-release.apk
-          ls -lh build/app/outputs/flutter-apk/*.apk
+          set -euo pipefail
+          DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
+          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          apksigner verify --verbose "$RELEASE_APK"
+          ACTUAL_CERT="$(apksigner verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}')"
+          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
+          if [ "${ACTUAL_CERT,,}" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release APK certificate does not match the MOEIN signing certificate."
+            echo "Expected SHA-256: $EXPECTED_CERT"
+            echo "Actual SHA-256: ${ACTUAL_CERT:-not found}"
+            exit 1
+          fi
+          echo "Verified release APK with the expected MOEIN certificate."
+          ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
