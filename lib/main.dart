@@ -208,9 +208,10 @@ class _TasksTabState extends State<TasksTab> {
   }
 
   List<MoeinTask> get _visibleTasks => _tasks.where((t) {
-    if (_filter == 'باز') return !t.done;
+    if (_filter == 'باز') return !t.done && t.replacedByTaskId == null;
     if (_filter == 'انجام‌شده') return t.done;
-    if (_filter == 'عقب‌افتاده') return !t.done && t.dueAt != null && t.dueAt!.isBefore(DateTime.now());
+    if (_filter == 'عقب‌افتاده') return !t.done && t.replacedByTaskId == null && t.dueAt != null && t.dueAt!.isBefore(DateTime.now());
+    if (_filter == 'جایگزین‌شده') return t.replacedByTaskId != null;
     return true;
   }).toList();
 
@@ -219,14 +220,14 @@ class _TasksTabState extends State<TasksTab> {
     return '${j.year}/${j.month.toString().padLeft(2, '0')}/${j.day.toString().padLeft(2, '0')}';
   }
 
-  Future<void> _editTask({MoeinTask? task}) async {
-    final controller = TextEditingController(text: task?.title ?? '');
+  Future<void> _editTask({MoeinTask? task, bool replacing = false}) async {
+    final controller = TextEditingController(text: replacing ? '' : (task?.title ?? ''));
     DateTime? dueAt = task?.dueAt;
     int priority = task?.priority ?? 1;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) => AlertDialog(
-        title: Text(task == null ? 'ثبت کار جدید' : 'ویرایش کار'),
+        title: Text(replacing ? 'ثبت کار جایگزین' : task == null ? 'ثبت کار جدید' : 'ویرایش کار'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: controller, autofocus: true, maxLines: 2, decoration: const InputDecoration(labelText: 'عنوان کار', border: OutlineInputBorder())),
           const SizedBox(height: 14),
@@ -272,11 +273,20 @@ class _TasksTabState extends State<TasksTab> {
     final title = controller.text.trim();
     controller.dispose();
     if (result != true || title.isEmpty) return;
-    if (task == null) {
+    if (replacing && task != null) {
+      await LocalStore.instance.replaceTask(task.id, title, dueAt: dueAt, priority: priority);
+    } else if (task == null) {
       await LocalStore.instance.addTask(title, dueAt: dueAt, priority: priority);
     } else {
       await LocalStore.instance.updateTask(task.id, title: title, dueAt: dueAt, priority: priority);
     }
+    await _load();
+  }
+
+  Future<void> _postponeTask(MoeinTask task) async {
+    final picked = await showDatePicker(context: context, initialDate: task.dueAt ?? DateTime.now().add(const Duration(days: 1)), firstDate: DateTime.now(), lastDate: DateTime(2100), helpText: 'موکول‌کردن کار به تاریخ جدید');
+    if (picked == null) return;
+    await LocalStore.instance.rescheduleTask(task.id, DateTime(picked.year, picked.month, picked.day, 23, 59));
     await _load();
   }
 
@@ -299,7 +309,7 @@ class _TasksTabState extends State<TasksTab> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
         child: Row(children: [
-          Expanded(child: Text('${_tasks.where((t) => !t.done).length} کار باز · ${_tasks.where((t) => t.done).length} انجام‌شده', style: const TextStyle(fontWeight: FontWeight.w600))),
+          Expanded(child: Text('${_tasks.where((t) => !t.done && t.replacedByTaskId == null).length} کار باز · ${_tasks.where((t) => t.done).length} انجام‌شده', style: const TextStyle(fontWeight: FontWeight.w600))),
           FilledButton.icon(onPressed: () => _editTask(), icon: const Icon(Icons.add), label: const Text('کار جدید')),
         ]),
       ),
@@ -308,7 +318,7 @@ class _TasksTabState extends State<TasksTab> {
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          children: ['همه', 'باز', 'عقب‌افتاده', 'انجام‌شده'].map((f) => Padding(
+          children: ['همه', 'باز', 'عقب‌افتاده', 'انجام‌شده', 'جایگزین‌شده'].map((f) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
             child: ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)),
           )).toList(),
@@ -318,39 +328,64 @@ class _TasksTabState extends State<TasksTab> {
         ? const Center(child: CircularProgressIndicator())
         : tasks.isEmpty
           ? const Center(child: Text('برای این فیلتر کاری وجود ندارد.'))
-          : ListView.builder(
+          : Builder(builder: (context) {
+              final displayItems = <Object>[];
+              String? lastDay;
+              for (final task in tasks) {
+                final dayKey = task.dueAt == null ? 'بدون موعد' : _date(task.dueAt!);
+                if (dayKey != lastDay) { displayItems.add(_TaskDayHeader(dayKey)); lastDay = dayKey; }
+                displayItems.add(task);
+              }
+              return ListView.builder(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              itemCount: tasks.length,
+              itemCount: displayItems.length,
               itemBuilder: (context, index) {
-                final task = tasks[index];
-                final overdue = !task.done && task.dueAt != null && task.dueAt!.isBefore(DateTime.now());
+                final item = displayItems[index];
+                if (item is _TaskDayHeader) {
+                  if (item.label == 'بدون موعد') return Padding(padding: const EdgeInsets.fromLTRB(8, 12, 8, 4), child: Text(item.label, style: const TextStyle(fontWeight: FontWeight.bold)));
+                  final dayTask = tasks.firstWhere((t) => t.dueAt != null && _date(t.dueAt!) == item.label);
+                  return Padding(padding: const EdgeInsets.fromLTRB(8, 12, 8, 4), child: Text('${_weekday(dayTask.dueAt!)} · ${item.label}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF244A83))));
+                }
+                final task = item as MoeinTask;
+                final replaced = task.replacedByTaskId != null;
+                final overdue = !task.done && !replaced && task.dueAt != null && task.dueAt!.isBefore(DateTime.now());
                 final priorityLabel = task.priority == 2 ? 'زیاد' : task.priority == 0 ? 'کم' : 'معمولی';
                 final priorityColor = task.priority == 2 ? Colors.red : task.priority == 0 ? Colors.blueGrey : Colors.orange;
                 return Card(child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(children: [
-                    Checkbox(value: task.done, onChanged: (v) async { await LocalStore.instance.setTaskDone(task.id, v ?? false); await _load(); }),
+                    Checkbox(value: task.done, onChanged: replaced ? null : (v) async { await LocalStore.instance.setTaskDone(task.id, v ?? false); await _load(); }),
                     Expanded(child: InkWell(
                       onTap: () => _editTask(task: task),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(task.title, style: TextStyle(fontWeight: FontWeight.w600, decoration: task.done ? TextDecoration.lineThrough : null, color: task.done ? Colors.black54 : null)),
+                        Text(task.title, style: TextStyle(fontWeight: FontWeight.w600, decoration: task.done || replaced ? TextDecoration.lineThrough : null, color: task.done || replaced ? Colors.black54 : null)),
                         const SizedBox(height: 4),
                         Wrap(spacing: 8, children: [
                           Text('اولویت: $priorityLabel', style: TextStyle(fontSize: 11, color: priorityColor)),
+                          if (replaced) const Text('جایگزین‌شده · سابقه حفظ شده', style: TextStyle(fontSize: 11, color: Colors.blueGrey)),
+                          if (task.replacesTaskId != null) const Text('این کار جایگزین کار قبلی است', style: TextStyle(fontSize: 11, color: Colors.teal)),
                           if (task.dueAt != null) Text('موعد: ${_date(task.dueAt!)}', style: TextStyle(fontSize: 11, color: overdue ? Colors.red : Colors.black54)),
                           if (overdue) const Text('عقب‌افتاده', style: TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.bold)),
                         ]),
                       ]),
                     )),
-                    IconButton(onPressed: () => _editTask(task: task), icon: const Icon(Icons.edit_outlined), tooltip: 'ویرایش'),
-                    IconButton(onPressed: () => _delete(task), icon: const Icon(Icons.delete_outline), tooltip: 'حذف'),
+                    if (!replaced) PopupMenuButton<String>(onSelected: (value) { if (value == 'edit') _editTask(task: task); if (value == 'postpone') _postponeTask(task); if (value == 'replace') _editTask(task: task, replacing: true); if (value == 'delete') _delete(task); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش کار')), PopupMenuItem(value: 'postpone', child: Text('موکول به روز دیگر')), PopupMenuItem(value: 'replace', child: Text('جایگزینی با حفظ سابقه')), PopupMenuItem(value: 'delete', child: Text('حذف کار'))], icon: const Icon(Icons.more_vert)),
                   ]),
                 ));
               },
-            )),
+            );
+          })),
     ]);
   }
+
+  String _weekday(DateTime date) {
+    const names = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
+    return names[(date.weekday + 1) % 7];
+  }
 }
+
+class _TaskDayHeader { const _TaskDayHeader(this.label); final String label; }
+
 class LettersTab extends StatefulWidget { const LettersTab({super.key}); @override State<LettersTab> createState() => _LettersTabState(); }
 class _LettersTabState extends State<LettersTab> {
   List<MoeinLetter> _letters = [];
