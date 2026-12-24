@@ -76,7 +76,7 @@ class DashboardPage extends StatelessWidget {
           if (snapshot.hasError) return const Card(child: ListTile(leading: Icon(Icons.info_outline), title: Text('خلاصه کارها فعلاً در دسترس نیست'), subtitle: Text('برای مشاهده و مدیریت کارها، بخش مدیریت را باز کن.')));
           if (!snapshot.hasData) return const Card(child: ListTile(leading: Icon(Icons.pending_actions), title: Text('در حال دریافت برنامه روزانه...')));
           final tasks = snapshot.data!;
-          final open = tasks.where((task) => !task.done).toList();
+          final open = tasks.where((task) => !task.done && task.replacedByTaskId == null).toList();
           final overdue = open.where((task) => task.dueAt != null && task.dueAt!.isBefore(DateTime.now())).length;
           return Card(child: ListTile(
             leading: const Icon(Icons.today, color: Color(0xFF3977E8)),
@@ -284,7 +284,7 @@ class _TasksTabState extends State<TasksTab> {
   }
 
   Future<void> _postponeTask(MoeinTask task) async {
-    final picked = await showDatePicker(context: context, initialDate: task.dueAt ?? DateTime.now().add(const Duration(days: 1)), firstDate: DateTime.now(), lastDate: DateTime(2100), helpText: 'موکول‌کردن کار به تاریخ جدید');
+    final picked = await showDatePicker(context: context, initialDate: task.dueAt != null && task.dueAt!.isAfter(DateTime.now()) ? task.dueAt! : DateTime.now(), firstDate: DateTime.now(), lastDate: DateTime(2100), helpText: 'موکول‌کردن کار به تاریخ جدید');
     if (picked == null) return;
     await LocalStore.instance.rescheduleTask(task.id, DateTime(picked.year, picked.month, picked.day, 23, 59));
     await _load();
@@ -356,7 +356,7 @@ class _TasksTabState extends State<TasksTab> {
                   child: Row(children: [
                     Checkbox(value: task.done, onChanged: replaced ? null : (v) async { await LocalStore.instance.setTaskDone(task.id, v ?? false); await _load(); }),
                     Expanded(child: InkWell(
-                      onTap: () => _editTask(task: task),
+                      onTap: replaced ? null : () => _editTask(task: task),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(task.title, style: TextStyle(fontWeight: FontWeight.w600, decoration: task.done || replaced ? TextDecoration.lineThrough : null, color: task.done || replaced ? Colors.black54 : null)),
                         const SizedBox(height: 4),
@@ -369,7 +369,7 @@ class _TasksTabState extends State<TasksTab> {
                         ]),
                       ]),
                     )),
-                    if (!replaced) PopupMenuButton<String>(onSelected: (value) { if (value == 'edit') _editTask(task: task); if (value == 'postpone') _postponeTask(task); if (value == 'replace') _editTask(task: task, replacing: true); if (value == 'delete') _delete(task); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش کار')), PopupMenuItem(value: 'postpone', child: Text('موکول به روز دیگر')), PopupMenuItem(value: 'replace', child: Text('جایگزینی با حفظ سابقه')), PopupMenuItem(value: 'delete', child: Text('حذف کار'))], icon: const Icon(Icons.more_vert)),
+                    if (!replaced) PopupMenuButton<String>(onSelected: (value) { if (value == 'edit') _editTask(task: task); if (value == 'postpone') _postponeTask(task); if (value == 'replace') _editTask(task: task, replacing: true); if (value == 'delete') _delete(task); }, itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش کار')), PopupMenuItem(value: 'postpone', child: Text('موکول به روز دیگر')), PopupMenuItem(value: 'replace', child: Text('جایگزینی با حفظ سابقه')), if (task.replacesTaskId == null) PopupMenuItem(value: 'delete', child: Text('حذف کار'))], icon: const Icon(Icons.more_vert)),
                   ]),
                 ));
               },
