@@ -118,7 +118,7 @@ jobs:
           mkdir -p android/app/keystore
           printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/moein-release.jks
           test -s android/app/keystore/moein-release.jks
-          export MOEIN_STORE_FILE="$GITHUB_WORKSPACE/android/app/keystore/moein-release.jks"
+          echo "MOEIN_STORE_FILE=$GITHUB_WORKSPACE/android/app/keystore/moein-release.jks" >> "$GITHUB_ENV"
 
           # Validate the alias and certificate before Gradle starts.
           KEYTOOL_OUTPUT="$(keytool -list -v -keystore "$MOEIN_STORE_FILE" -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" 2>&1)"
@@ -236,7 +236,9 @@ jobs:
           RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$DEBUG_APK"
           test -s "$RELEASE_APK"
-          APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$ANDROID_SDK_DIR"
+          APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
