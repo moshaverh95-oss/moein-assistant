@@ -20,6 +20,11 @@ jobs:
     name: Analyze, test and build APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      MOEIN_KEYSTORE_BASE64: ${{ secrets.MOEIN_KEYSTORE_BASE64 }}
+      MOEIN_STORE_PASSWORD: ${{ secrets.MOEIN_STORE_PASSWORD }}
+      MOEIN_KEY_ALIAS: ${{ secrets.MOEIN_KEY_ALIAS }}
+      MOEIN_KEY_PASSWORD: ${{ secrets.MOEIN_KEY_PASSWORD }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -102,24 +107,30 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Configure private release signing when secrets are available
-        env:
-          MOEIN_KEYSTORE_BASE64: ${{ secrets.MOEIN_KEYSTORE_BASE64 }}
-          MOEIN_STORE_PASSWORD: ${{ secrets.MOEIN_STORE_PASSWORD }}
-          MOEIN_KEY_ALIAS: ${{ secrets.MOEIN_KEY_ALIAS }}
-          MOEIN_KEY_PASSWORD: ${{ secrets.MOEIN_KEY_PASSWORD }}
+      - name: Configure and validate private release signing
         shell: bash
         run: |
           set -euo pipefail
           if [ -z "${MOEIN_KEYSTORE_BASE64:-}" ] || [ -z "${MOEIN_STORE_PASSWORD:-}" ] || [ -z "${MOEIN_KEY_ALIAS:-}" ] || [ -z "${MOEIN_KEY_PASSWORD:-}" ]; then
-            echo "MOEIN private signing secrets are not configured."
-            echo "Continuing with Flutter's generated Android debug signing config so the APK remains installable."
-            exit 0
+            echo "::error::Private MOEIN release signing is required. Configure all four MOEIN_* repository Actions secrets before building a release APK."
+            exit 1
           fi
           mkdir -p android/app/keystore
-          echo "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/moein-release.jks
+          printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/moein-release.jks
           test -s android/app/keystore/moein-release.jks
           export MOEIN_STORE_FILE="$GITHUB_WORKSPACE/android/app/keystore/moein-release.jks"
+          echo "MOEIN_STORE_FILE=$MOEIN_STORE_FILE" >> "$GITHUB_ENV"
+
+          # Validate the alias and certificate before Gradle starts.
+          KEYTOOL_OUTPUT="$(keytool -list -v -keystore "$MOEIN_STORE_FILE" -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" 2>&1)"
+          printf '%s\n' "$KEYTOOL_OUTPUT" | grep -q 'Entry type: PrivateKeyEntry'
+          ACTUAL_KEY_CERT="$(printf '%s\n' "$KEYTOOL_OUTPUT" | awk -F': ' '/SHA256: / {gsub(/:/, "", $2); print tolower($2); exit}')"
+          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
+          if [ "$ACTUAL_KEY_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::The configured keystore certificate does not match the approved MOEIN signing certificate."
+            exit 1
+          fi
+
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -128,8 +139,10 @@ jobs:
           if p is None:
               raise SystemExit('Android app Gradle file not found')
           s = p.read_text()
-          if p.suffix == '.kts':
-              block = '''
+
+          if p.name.endswith('.gradle.kts'):
+              if 'create("moeinRelease")' not in s:
+                  block = '''
               signingConfigs {
                   create("moeinRelease") {
                       storeFile = file(System.getenv("MOEIN_STORE_FILE"))
@@ -138,14 +151,24 @@ jobs:
                       keyPassword = System.getenv("MOEIN_KEY_PASSWORD")
                   }
               }
-              '''
-              if 'create("moeinRelease")' not in s:
-                  s = s.replace('    buildTypes {', block + '\n    buildTypes {', 1)
-              s = re.sub(r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', s)
-              if 'signingConfig = signingConfigs.getByName("moeinRelease")' not in s:
-                  s = re.sub(r'(release\\s*\\{)', r'\\1\\n            signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
+          '''
+                  marker = '    buildTypes {'
+                  if marker not in s:
+                      raise SystemExit('Could not locate Kotlin DSL buildTypes block')
+                  s = s.replace(marker, block + marker, 1)
+              s, count = re.subn(
+                  r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
+                  'signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
+              if count == 0 and 'signingConfig = signingConfigs.getByName("moeinRelease")' not in s:
+                  s, count = re.subn(
+                      r'(release\s*\{)',
+                      r'\1\n            signingConfig = signingConfigs.getByName("moeinRelease")',
+                      s, count=1)
+                  if count == 0:
+                      raise SystemExit('Could not configure release signing in Kotlin DSL')
           else:
-              block = '''
+              if 'moeinRelease {' not in s:
+                  block = '''
               signingConfigs {
                   moeinRelease {
                       storeFile file(System.getenv("MOEIN_STORE_FILE"))
@@ -154,14 +177,24 @@ jobs:
                       keyPassword System.getenv("MOEIN_KEY_PASSWORD")
                   }
               }
-              '''
-              if 'moeinRelease {' not in s:
-                  s = s.replace('    buildTypes {', block + '\n    buildTypes {', 1)
-              s = re.sub(r'signingConfig\\s+signingConfigs\\.debug', 'signingConfig signingConfigs.moeinRelease', s)
-              if 'signingConfig signingConfigs.moeinRelease' not in s:
-                  s = re.sub(r'(release\\s*\\{)', r'\\1\\n            signingConfig signingConfigs.moeinRelease', s, count=1)
+          '''
+                  marker = '    buildTypes {'
+                  if marker not in s:
+                      raise SystemExit('Could not locate Groovy buildTypes block')
+                  s = s.replace(marker, block + marker, 1)
+              s, count = re.subn(
+                  r'signingConfig\s+signingConfigs\.debug',
+                  'signingConfig signingConfigs.moeinRelease', s, count=1)
+              if count == 0 and 'signingConfig signingConfigs.moeinRelease' not in s:
+                  s, count = re.subn(
+                      r'(release\s*\{)',
+                      r'\1\n            signingConfig signingConfigs.moeinRelease',
+                      s, count=1)
+                  if count == 0:
+                      raise SystemExit('Could not configure release signing in Groovy DSL')
+
           p.write_text(s)
-          print('Configured private MOEIN release signing.')
+          print(f'Configured private release signing in {p}')
           PY
 
       - name: Download and verify offline Persian Gyro voice model
@@ -197,11 +230,28 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
-      - name: Verify APK outputs
+      - name: Verify APK outputs and release signature
         run: |
-          test -s build/app/outputs/flutter-apk/app-debug.apk
-          test -s build/app/outputs/flutter-apk/app-release.apk
-          ls -lh build/app/outputs/flutter-apk/*.apk
+          set -euo pipefail
+          DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
+          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$ANDROID_SDK_DIR"
+          APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
+          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release APK certificate does not match the MOEIN signing certificate."
+            echo "Expected SHA-256: $EXPECTED_CERT"
+            echo "Actual SHA-256: ${ACTUAL_CERT:-not found}"
+            exit 1
+          fi
+          echo "Verified release APK with the expected MOEIN certificate."
+          ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
