@@ -389,7 +389,7 @@ class _LettersTabState extends State<LettersTab> {
           TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'موضوع نامه')),
           DropdownButtonFormField<String>(
             value: category,
-            items: const ['نامه اداری', 'لایحه مالیاتی', 'نامه داخلی', 'نامه وارده', 'نامه صادره', 'سایر']
+            items: ['نامه اداری', 'لایحه مالیاتی', 'نامه داخلی', 'نامه وارده', 'نامه صادره', 'سایر']
                 .map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
             onChanged: (v) => setD(() => category = v ?? category),
             decoration: const InputDecoration(labelText: 'دسته‌بندی'),
