@@ -5,25 +5,26 @@ void main() {
   group('LocalAssistantProvider', () {
     final provider = LocalAssistantProvider();
 
-    test('greets in Persian without an API key', () async {
+    test('greets in Persian without an API or network', () async {
       final answer = await provider.reply([
         {'role': 'user', 'content': 'سلام معین'},
       ]);
-      expect(answer, contains('هسته محلی فعال است'));
+      expect(answer, contains('هسته آفلاین فعال است'));
     });
 
-    test('guides the user to task management locally', () async {
-      final answer = await provider.reply([
-        {'role': 'user', 'content': 'چطور کارهای من را ثبت کنم؟'},
-      ]);
-      expect(answer, contains('کارهای من'));
-    });
-
-    test('explains that free-form generation needs an online model', () async {
+    test('shows local commands instead of pretending to generate an answer', () async {
       final answer = await provider.reply([
         {'role': 'user', 'content': 'برای من یک تحلیل اقتصادی بنویس'},
       ]);
-      expect(answer, contains('مدل زبانی مولد ندارد'));
+      expect(answer, contains('مدل زبانی مولد'));
+      expect(answer, contains('ثبت کار: عنوان'));
+    });
+
+    test('explains how to mark a task done', () async {
+      final answer = await provider.reply([
+        {'role': 'user', 'content': 'چطور یادآور ثبت کنم؟'},
+      ]);
+      expect(answer, contains('انجام شد: شماره کار'));
     });
   });
 }
