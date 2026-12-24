@@ -568,7 +568,7 @@ class _SettingsPageState extends State<SettingsPage> {
         child: ListTile(
           leading: Icon(Icons.offline_bolt, color: Colors.green),
           title: Text('حالت آفلاین فعال است'),
-          subtitle: Text('برای استفاده از امکانات اصلی، کلید API، کارت بانکی بین‌المللی یا حساب Gemini لازم نیست.'),
+          subtitle: Text('برای استفاده از امکانات اصلی، کلید API، کارت بانکی بین‌المللی یا حساب خارجی لازم نیست.'),
         ),
       ),
       const ListTile(
