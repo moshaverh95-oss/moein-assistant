@@ -16,14 +16,22 @@ class VaultEntry {
 }
 
 class MoeinTask {
-  const MoeinTask({required this.id, required this.title, required this.done, required this.createdAt, this.dueAt, this.priority = 1});
+  const MoeinTask({
+    required this.id, required this.title, required this.done, required this.createdAt,
+    this.dueAt, this.plannedAt, this.priority = 1, this.estimatedMinutes = 30,
+    this.replacedById, this.replacementReason,
+  });
   final int id;
   final String title;
   final bool done;
   final DateTime createdAt;
   final DateTime? dueAt;
-  /// 0 = low, 1 = normal, 2 = high
+  final DateTime? plannedAt;
   final int priority;
+  final int estimatedMinutes;
+  final int? replacedById;
+  final String? replacementReason;
+  bool get isReplaced => replacedById != null;
 }
 
 class MoeinLetter {
@@ -47,12 +55,13 @@ class LocalStore {
   Future<void> initialize() async {
     if (_db != null) return;
     final dbPath = await getDatabasesPath();
-    _db = await openDatabase(p.join(dbPath, 'moein_local.db'), version: 3,
+    _db = await openDatabase(p.join(dbPath, 'moein_local.db'), version: 4,
       onCreate: (db, version) async {
         await db.execute('''CREATE TABLE vault_items (id INTEGER PRIMARY KEY AUTOINCREMENT, title_cipher TEXT NOT NULL, title_nonce TEXT NOT NULL, title_mac TEXT NOT NULL, body_cipher TEXT NOT NULL, body_nonce TEXT NOT NULL, body_mac TEXT NOT NULL, created_at TEXT NOT NULL)''');
-        await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, due_at TEXT, priority INTEGER NOT NULL DEFAULT 1)''');
+        await db.execute('''CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, due_at TEXT, priority INTEGER NOT NULL DEFAULT 1, planned_at TEXT, estimated_minutes INTEGER NOT NULL DEFAULT 30, replaced_by_id INTEGER, replacement_reason TEXT)''');
         await db.execute('''CREATE TABLE letters (id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT NOT NULL UNIQUE, title TEXT NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL)''');
         await db.execute('CREATE INDEX idx_letters_number ON letters(number)');
+        await db.execute('CREATE INDEX idx_tasks_planned_at ON tasks(planned_at)');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -63,6 +72,13 @@ class LocalStore {
         if (oldVersion < 3) {
           await db.execute('ALTER TABLE tasks ADD COLUMN due_at TEXT');
           await db.execute('ALTER TABLE tasks ADD COLUMN priority INTEGER NOT NULL DEFAULT 1');
+        }
+        if (oldVersion < 4) {
+          await db.execute('ALTER TABLE tasks ADD COLUMN planned_at TEXT');
+          await db.execute('ALTER TABLE tasks ADD COLUMN estimated_minutes INTEGER NOT NULL DEFAULT 30');
+          await db.execute('ALTER TABLE tasks ADD COLUMN replaced_by_id INTEGER');
+          await db.execute('ALTER TABLE tasks ADD COLUMN replacement_reason TEXT');
+          await db.execute('CREATE INDEX idx_tasks_planned_at ON tasks(planned_at)');
         }
       });
     await _loadOrCreateKey();
@@ -105,63 +121,75 @@ class LocalStore {
   }
   Future<void> deleteVaultEntry(int id) async { await initialize(); await _db!.delete('vault_items', where: 'id = ?', whereArgs: [id]); }
 
-  Future<int> addTask(String title, {DateTime? dueAt, int priority = 1}) async {
+  Future<int> addTask(String title, {DateTime? dueAt, DateTime? plannedAt, int priority = 1, int estimatedMinutes = 30}) async {
     await initialize();
     return _db!.insert('tasks', {
-      'title': title,
-      'done': 0,
-      'created_at': DateTime.now().toUtc().toIso8601String(),
-      'due_at': dueAt?.toUtc().toIso8601String(),
-      'priority': priority.clamp(0, 2).toInt(),
+      'title': title, 'done': 0, 'created_at': DateTime.now().toUtc().toIso8601String(),
+      'due_at': dueAt?.toUtc().toIso8601String(), 'planned_at': plannedAt?.toUtc().toIso8601String(),
+      'priority': priority.clamp(0, 2).toInt(), 'estimated_minutes': estimatedMinutes.clamp(5, 600).toInt(),
     });
   }
 
-  Future<void> updateTask(int id, {required String title, DateTime? dueAt, required int priority}) async {
+  Future<void> updateTask(int id, {required String title, DateTime? dueAt, DateTime? plannedAt, required int priority, int estimatedMinutes = 30}) async {
     await initialize();
     await _db!.update('tasks', {
-      'title': title,
-      'due_at': dueAt?.toUtc().toIso8601String(),
-      'priority': priority.clamp(0, 2),
-    }, where: 'id = ?', whereArgs: [id]);
+      'title': title, 'due_at': dueAt?.toUtc().toIso8601String(),
+      'planned_at': plannedAt?.toUtc().toIso8601String(),
+      'priority': priority.clamp(0, 2), 'estimated_minutes': estimatedMinutes.clamp(5, 600),
+    }, where: 'id = ? AND replaced_by_id IS NULL', whereArgs: [id]);
   }
 
-  Future<List<MoeinTask>> getTasks() async {
+  Future<int> replaceTask(int oldId, {required String newTitle, required String reason}) async {
     await initialize();
-    final rows = await _db!.query('tasks', orderBy: 'done ASC, CASE priority WHEN 2 THEN 0 WHEN 1 THEN 1 ELSE 2 END ASC, due_at IS NULL ASC, due_at ASC, created_at DESC');
+    return _db!.transaction((txn) async {
+      final rows = await txn.query('tasks', where: 'id = ? AND replaced_by_id IS NULL', whereArgs: [oldId], limit: 1);
+      if (rows.isEmpty) throw StateError('کار اصلی پیدا نشد یا قبلاً جایگزین شده است.');
+      final old = rows.first;
+      final newId = await txn.insert('tasks', {
+        'title': newTitle, 'done': 0, 'created_at': DateTime.now().toUtc().toIso8601String(),
+        'due_at': old['due_at'], 'planned_at': old['planned_at'], 'priority': old['priority'],
+        'estimated_minutes': old['estimated_minutes'],
+      });
+      await txn.update('tasks', {'replaced_by_id': newId, 'replacement_reason': reason.trim()},
+        where: 'id = ?', whereArgs: [oldId]);
+      return newId;
+    });
+  }
+
+  Future<List<MoeinTask>> getTasks({bool includeReplaced = false}) async {
+    await initialize();
+    final rows = await _db!.query('tasks',
+      where: includeReplaced ? null : 'replaced_by_id IS NULL',
+      orderBy: 'replaced_by_id IS NOT NULL ASC, done ASC, CASE priority WHEN 2 THEN 0 WHEN 1 THEN 1 ELSE 2 END ASC, planned_at IS NULL ASC, planned_at ASC, due_at IS NULL ASC, due_at ASC, created_at DESC');
     return rows.map((r) => MoeinTask(
-      id: r['id'] as int,
-      title: r['title'] as String,
-      done: (r['done'] as int) == 1,
+      id: r['id'] as int, title: r['title'] as String, done: (r['done'] as int) == 1,
       createdAt: DateTime.parse(r['created_at'] as String).toLocal(),
       dueAt: r['due_at'] == null ? null : DateTime.parse(r['due_at'] as String).toLocal(),
-      priority: (r['priority'] as int?) ?? 1,
+      plannedAt: r['planned_at'] == null ? null : DateTime.parse(r['planned_at'] as String).toLocal(),
+      priority: (r['priority'] as int?) ?? 1, estimatedMinutes: (r['estimated_minutes'] as int?) ?? 30,
+      replacedById: r['replaced_by_id'] as int?, replacementReason: r['replacement_reason'] as String?,
     )).toList();
   }
-  Future<void> setTaskDone(int id, bool done) async { await initialize(); await _db!.update('tasks', {'done': done ? 1 : 0}, where: 'id = ?', whereArgs: [id]); }
+  Future<void> setTaskDone(int id, bool done) async { await initialize(); await _db!.update('tasks', {'done': done ? 1 : 0}, where: 'id = ? AND replaced_by_id IS NULL', whereArgs: [id]); }
   Future<void> deleteTask(int id) async { await initialize(); await _db!.delete('tasks', where: 'id = ?', whereArgs: [id]); }
 
   /// Generates a unique daily indicator number: YYYY/MM/DD-NNN (Jalali).
-  /// SQLite transaction keeps simultaneous registrations from sharing a number.
   Future<int> addLetter({required String title, required String category}) async {
     await initialize();
     final now = DateTime.now();
     final jalali = Jalali.fromDateTime(now);
-    final datePrefix =
-        '${jalali.year}/${jalali.month.toString().padLeft(2, '0')}/${jalali.day.toString().padLeft(2, '0')}';
+    final datePrefix = '${jalali.year}/${jalali.month.toString().padLeft(2, '0')}/${jalali.day.toString().padLeft(2, '0')}';
     return _db!.transaction((txn) async {
-      final rows = await txn.rawQuery(
-        'SELECT COUNT(*) AS total FROM letters WHERE number LIKE ?',
-        ['$datePrefix-%'],
-      );
+      final rows = await txn.rawQuery('SELECT COUNT(*) AS total FROM letters WHERE number LIKE ?', ['$datePrefix-%']);
       final next = (rows.first['total'] as int? ?? 0) + 1;
       final number = '$datePrefix-${next.toString().padLeft(3, '0')}';
-      return txn.insert('letters', {
-        'number': number,
-        'title': title,
-        'category': category,
-        'created_at': now.toUtc().toIso8601String(),
-      });
+      return txn.insert('letters', {'number': number, 'title': title, 'category': category, 'created_at': now.toUtc().toIso8601String()});
     });
   }
-  Future<List<MoeinLetter>> searchLetters(String query) async { await initialize(); final q = query.trim(); final rows = await _db!.query('letters', where: q.isEmpty ? null : 'number LIKE ? OR title LIKE ? OR category LIKE ?', whereArgs: q.isEmpty ? null : ['%$q%', '%$q%', '%$q%'], orderBy: 'created_at DESC'); return rows.map((r) => MoeinLetter(id: r['id'] as int, number: r['number'] as String, title: r['title'] as String, category: r['category'] as String, createdAt: DateTime.parse(r['created_at'] as String))).toList(); }
+  Future<List<MoeinLetter>> searchLetters(String query) async {
+    await initialize(); final q = query.trim();
+    final rows = await _db!.query('letters', where: q.isEmpty ? null : 'number LIKE ? OR title LIKE ? OR category LIKE ?',
+      whereArgs: q.isEmpty ? null : ['%$q%', '%$q%', '%$q%'], orderBy: 'created_at DESC');
+    return rows.map((r) => MoeinLetter(id: r['id'] as int, number: r['number'] as String, title: r['title'] as String, category: r['category'] as String, createdAt: DateTime.parse(r['created_at'] as String))).toList();
+  }
 }
