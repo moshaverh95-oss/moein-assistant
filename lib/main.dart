@@ -469,9 +469,29 @@ class _RulesTabState extends State<RulesTab> {
       final q = _query.trim().toLowerCase();
       return q.isEmpty || (s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString()).toLowerCase().contains(q);
     }).toList();
+    final laws = (sourceData['priority_laws'] as List<dynamic>? ?? const []);
+    final matchingLaws = laws.where((item) {
+      final law = item as Map<String, dynamic>;
+      final searchable = [
+        law['title_fa'], law['id'], law['update_note_fa'],
+        ...(law['scope_fa'] as List<dynamic>? ?? const []),
+        ...(law['related_sources'] as List<dynamic>? ?? const []),
+      ].whereType<Object>().join(' ').toLowerCase();
+      return _query.trim().isEmpty || searchable.contains(_query.trim().toLowerCase());
+    }).toList();
     final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
     return ListView(padding: const EdgeInsets.all(12), children: [
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
+      Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: TextField(
+        controller: _standardSearch,
+        onChanged: (v) => setState(() => _query = v),
+        decoration: const InputDecoration(
+          prefixIcon: Icon(Icons.search),
+          hintText: 'جست‌وجوی آفلاین در قوانین و استانداردها',
+          helperText: 'جست‌وجو روی محتوای همراه برنامه انجام می‌شود و به API نیاز ندارد.',
+          border: OutlineInputBorder(),
+        ),
+      )),
       Card(child: ExpansionTile(initiallyExpanded: true, leading: const Icon(Icons.rule), title: const Text('منشور رفتاری و تخصصی معین'),
         subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
         children: [Padding(padding: const EdgeInsets.all(16), child: SelectableText(rules, textDirection: TextDirection.rtl))])),
@@ -482,10 +502,10 @@ class _RulesTabState extends State<RulesTab> {
             return ListTile(title: Text(source['name_fa']?.toString() ?? ''), subtitle: Text(source['domain'].toString() + ' · ' + coverage),
               trailing: const Icon(Icons.open_in_new), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: SelectableText('نشانی منبع: ' + (source['url'] ?? '').toString())))); })])),
       Card(child: ExpansionTile(leading: const Icon(Icons.gavel), initiallyExpanded: true, title: const Text('قوانین اولویت‌دار ایران'),
-        subtitle: Text(((sourceData['priority_laws'] as List<dynamic>? ?? const []).length).toString() + ' مجموعه قانونی در اولویت بانک آفلاین'),
+        subtitle: Text(matchingLaws.length.toString() + ' نتیجه از ' + laws.length.toString() + ' مجموعه اولویت‌دار'),
         children: [
           const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت مورد تأیید کاربر؛ متن کامل و وضعیت اعتبار مواد باید از منابع رسمی تکمیل و راستی‌آزمایی شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
-          ...(sourceData['priority_laws'] as List<dynamic>? ?? const []).map((item) {
+          ...matchingLaws.map((item) {
             final law = item as Map<String, dynamic>;
             final scope = (law['scope_fa'] as List<dynamic>? ?? const []);
             final related = (law['related_sources'] as List<dynamic>? ?? const []);
@@ -508,8 +528,6 @@ class _RulesTabState extends State<RulesTab> {
         subtitle: Text(allRefs.length.toString() + ' مرجع استانداردی · راهنمای آفلاین'),
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text(standards['notice_fa']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Colors.black54))),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextField(controller: _standardSearch, onChanged: (v) => setState(() => _query = v),
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع استاندارد', border: OutlineInputBorder()))),
           ...refs.map((item) { final s = item as Map<String, dynamic>; return ListTile(isThreeLine: true,
             leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
             title: Text(s['title_fa'].toString()), subtitle: Text(s['summary_fa'].toString())); }),
