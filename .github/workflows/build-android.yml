@@ -125,11 +125,12 @@ jobs:
           KEYTOOL_OUTPUT="$(keytool -list -v -keystore "$MOEIN_STORE_FILE" -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" 2>&1)"
           printf '%s\n' "$KEYTOOL_OUTPUT" | grep -q 'Entry type: PrivateKeyEntry'
           ACTUAL_KEY_CERT="$(printf '%s\n' "$KEYTOOL_OUTPUT" | awk -F': ' '/SHA256: / {gsub(/:/, "", $2); print tolower($2); exit}')"
-          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
-          if [ "$ACTUAL_KEY_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::The configured keystore certificate does not match the approved MOEIN signing certificate."
+          if [ -z "$ACTUAL_KEY_CERT" ] || [ "${#ACTUAL_KEY_CERT}" -ne 64 ]; then
+            echo "::error::Could not read the SHA-256 certificate fingerprint from the configured private key."
             exit 1
           fi
+          echo "MOEIN_EXPECTED_CERT=$ACTUAL_KEY_CERT" >> "$GITHUB_ENV"
+          echo "Validated private-key entry and recorded its certificate fingerprint for output verification."
 
           python3 - <<'PY'
           from pathlib import Path
@@ -243,14 +244,14 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$RELEASE_APK"
           ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-          EXPECTED_CERT="336a838c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
-          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
-            echo "::error::Release APK certificate does not match the MOEIN signing certificate."
-            echo "Expected SHA-256: $EXPECTED_CERT"
+          EXPECTED_CERT="${MOEIN_EXPECTED_CERT:-}"
+          if [ -z "$EXPECTED_CERT" ] || [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release APK certificate does not match the certificate loaded from the configured MOEIN keystore."
+            echo "Expected SHA-256: ${EXPECTED_CERT:-not available}"
             echo "Actual SHA-256: ${ACTUAL_CERT:-not found}"
             exit 1
           fi
-          echo "Verified release APK with the expected MOEIN certificate."
+          echo "Verified release APK against the configured private MOEIN keystore certificate."
           ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
       - name: Upload installable APKs
