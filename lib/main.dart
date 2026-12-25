@@ -198,159 +198,152 @@ class _TasksTabState extends State<TasksTab> {
   List<MoeinTask> _tasks = [];
   String _filter = 'همه';
   bool _loading = true;
-
-  @override
-  void initState() { super.initState(); _load(); }
-
+  @override void initState() { super.initState(); _load(); }
   Future<void> _load() async {
-    final x = await LocalStore.instance.getTasks();
+    final x = await LocalStore.instance.getTasks(includeReplaced: true);
     if (mounted) setState(() { _tasks = x; _loading = false; });
   }
-
+  DateTime get _today => DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day);
+  bool _sameDay(DateTime? d) => d != null && d.year == _today.year && d.month == _today.month && d.day == _today.day;
   List<MoeinTask> get _visibleTasks => _tasks.where((t) {
-    if (_filter == 'باز') return !t.done;
-    if (_filter == 'انجام‌شده') return t.done;
-    if (_filter == 'عقب‌افتاده') return !t.done && t.dueAt != null && t.dueAt!.isBefore(DateTime.now());
-    return true;
+    if (_filter == 'برنامه امروز') return !t.isReplaced && _sameDay(t.plannedAt);
+    if (_filter == 'باز') return !t.isReplaced && !t.done;
+    if (_filter == 'انجام‌شده') return !t.isReplaced && t.done;
+    if (_filter == 'عقب‌افتاده') return !t.isReplaced && !t.done && t.dueAt != null && t.dueAt!.isBefore(DateTime.now());
+    if (_filter == 'سوابق جایگزینی') return t.isReplaced;
+    return !t.isReplaced;
   }).toList();
-
   String _date(DateTime date) {
     final j = Jalali.fromDateTime(date);
-    return '${j.year}/${j.month.toString().padLeft(2, '0')}/${j.day.toString().padLeft(2, '0')}';
+    return j.year.toString() + '/' + j.month.toString().padLeft(2, '0') + '/' + j.day.toString().padLeft(2, '0');
   }
-
   Future<void> _editTask({MoeinTask? task}) async {
     final controller = TextEditingController(text: task?.title ?? '');
     DateTime? dueAt = task?.dueAt;
+    DateTime? plannedAt = task?.plannedAt;
     int priority = task?.priority ?? 1;
-    final result = await showDialog<bool>(
-      context: context,
+    int minutes = task?.estimatedMinutes ?? 30;
+    final result = await showDialog<bool>(context: context,
       builder: (dialogContext) => StatefulBuilder(builder: (dialogContext, setDialogState) => AlertDialog(
-        title: Text(task == null ? 'ثبت کار جدید' : 'ویرایش کار'),
+        title: Text(task == null ? 'ثبت کار جدید' : 'ویرایش و برنامه‌ریزی کار'),
         content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: controller, autofocus: true, maxLines: 2, decoration: const InputDecoration(labelText: 'عنوان کار', border: OutlineInputBorder())),
-          const SizedBox(height: 14),
-          DropdownButtonFormField<int>(
-            value: priority,
-            decoration: const InputDecoration(labelText: 'اولویت'),
-            items: const [
-              DropdownMenuItem(value: 2, child: Text('زیاد')),
-              DropdownMenuItem(value: 1, child: Text('معمولی')),
-              DropdownMenuItem(value: 0, child: Text('کم')),
-            ],
-            onChanged: (v) => setDialogState(() => priority = v ?? 1),
-          ),
+          TextField(controller: controller, autofocus: true, maxLines: 2, decoration: const InputDecoration(labelText: 'عنوان دقیق کار', hintText: 'مثلاً بررسی مغایرت موجودی انبار', border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int>(value: priority, decoration: const InputDecoration(labelText: 'اولویت'),
+            items: const [DropdownMenuItem(value: 2, child: Text('زیاد')), DropdownMenuItem(value: 1, child: Text('معمولی')), DropdownMenuItem(value: 0, child: Text('کم'))],
+            onChanged: (v) => setDialogState(() => priority = v ?? 1)),
           const SizedBox(height: 8),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.event),
-            title: Text(dueAt == null ? 'بدون موعد' : 'موعد: ${_date(dueAt!)}'),
-            trailing: const Icon(Icons.calendar_month),
+          DropdownButtonFormField<int>(value: minutes, decoration: const InputDecoration(labelText: 'مدت تقریبی انجام'),
+            items: const [15,30,45,60,90,120,180,240].map((v) => DropdownMenuItem(value: v, child: Text(v.toString() + ' دقیقه'))).toList(),
+            onChanged: (v) => setDialogState(() => minutes = v ?? 30)),
+          const SizedBox(height: 8),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.schedule),
+            title: Text(plannedAt == null ? 'زمان‌بندی نشده' : 'برنامه: ' + _date(plannedAt!) + ' · ' + intl.DateFormat('HH:mm').format(plannedAt!)),
+            subtitle: const Text('زمان شروع پیشنهادی برای برنامه روزانه'),
             onTap: () async {
-              final picked = await showDatePicker(
-                context: dialogContext,
-                initialDate: dueAt ?? DateTime.now(),
-                firstDate: DateTime(2020),
-                lastDate: DateTime(2100),
-                helpText: 'انتخاب موعد انجام کار',
-              );
+              final pickedDate = await showDatePicker(context: dialogContext, initialDate: plannedAt ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100), helpText: 'روز انجام کار');
+              if (pickedDate == null) return;
+              final pickedTime = await showTimePicker(context: dialogContext, initialTime: TimeOfDay.fromDateTime(plannedAt ?? DateTime.now()));
+              if (pickedTime != null) setDialogState(() => plannedAt = DateTime(pickedDate.year, pickedDate.month, pickedDate.day, pickedTime.hour, pickedTime.minute));
+            }),
+          if (plannedAt != null) Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => setDialogState(() => plannedAt = null), icon: const Icon(Icons.clear), label: const Text('حذف زمان‌بندی'))),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.event), title: Text(dueAt == null ? 'بدون مهلت نهایی' : 'مهلت نهایی: ' + _date(dueAt!)),
+            onTap: () async {
+              final picked = await showDatePicker(context: dialogContext, initialDate: dueAt ?? DateTime.now(), firstDate: DateTime(2020), lastDate: DateTime(2100), helpText: 'مهلت نهایی انجام کار');
               if (picked != null) setDialogState(() => dueAt = DateTime(picked.year, picked.month, picked.day, 23, 59));
-            },
-          ),
-          if (dueAt != null) Align(alignment: Alignment.centerLeft, child: TextButton.icon(
-            onPressed: () => setDialogState(() => dueAt = null),
-            icon: const Icon(Icons.clear),
-            label: const Text('حذف موعد'),
-          )),
+            }),
+          if (dueAt != null) Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: () => setDialogState(() => dueAt = null), icon: const Icon(Icons.clear), label: const Text('حذف مهلت'))),
         ])),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim().isNotEmpty), child: const Text('ذخیره')),
-        ],
-      )),
-    );
-    final title = controller.text.trim();
-    controller.dispose();
+        actions: [TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim().isNotEmpty), child: const Text('ذخیره برنامه'))],
+      )));
+    final title = controller.text.trim(); controller.dispose();
     if (result != true || title.isEmpty) return;
     if (task == null) {
-      await LocalStore.instance.addTask(title, dueAt: dueAt, priority: priority);
+      await LocalStore.instance.addTask(title, dueAt: dueAt, plannedAt: plannedAt, priority: priority, estimatedMinutes: minutes);
     } else {
-      await LocalStore.instance.updateTask(task.id, title: title, dueAt: dueAt, priority: priority);
+      await LocalStore.instance.updateTask(task.id, title: title, dueAt: dueAt, plannedAt: plannedAt, priority: priority, estimatedMinutes: minutes);
     }
     await _load();
   }
-
+  Future<void> _replace(MoeinTask task) async {
+    final title = TextEditingController();
+    final reason = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('جایگزینی کار بدون حذف سابقه'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('کار قبلی «' + task.title + '» در سوابق باقی می‌ماند و کار جدید به آن پیوند می‌خورد.'),
+        const SizedBox(height: 12),
+        TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'عنوان کار جایگزین')),
+        TextField(controller: reason, maxLines: 2, decoration: const InputDecoration(labelText: 'علت جایگزینی (اختیاری)')),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(c, title.text.trim().isNotEmpty), child: const Text('ثبت جایگزین'))],
+    ));
+    if (ok == true && title.text.trim().isNotEmpty) {
+      try {
+        await LocalStore.instance.replaceTask(task.id, newTitle: title.text.trim(), reason: reason.text.trim());
+        await _load();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کار جدید ثبت شد؛ سابقه کار قبلی حفظ شده است.')));
+      } catch (e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('جایگزینی ناموفق بود: ' + e.toString()))); }
+    }
+    title.dispose(); reason.dispose();
+  }
   Future<void> _delete(MoeinTask task) async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
-      title: const Text('حذف کار'),
-      content: Text('«${task.title}» حذف شود؟'),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
-        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف')),
-      ],
-    ));
+      title: const Text('حذف کار'), content: Text('«' + task.title + '» برای همیشه حذف شود؟'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')), FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('حذف'))]));
     if (ok == true) { await LocalStore.instance.deleteTask(task.id); await _load(); }
   }
-
-  @override
-  Widget build(BuildContext context) {
+  @override Widget build(BuildContext context) {
     final tasks = _visibleTasks;
+    final active = _tasks.where((t) => !t.isReplaced).toList();
+    final today = active.where((t) => _sameDay(t.plannedAt)).toList();
+    final minutes = today.where((t) => !t.done).fold<int>(0, (sum, t) => sum + t.estimatedMinutes);
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-        child: Row(children: [
-          Expanded(child: Text('${_tasks.where((t) => !t.done).length} کار باز · ${_tasks.where((t) => t.done).length} انجام‌شده', style: const TextStyle(fontWeight: FontWeight.w600))),
-          FilledButton.icon(onPressed: () => _editTask(), icon: const Icon(Icons.add), label: const Text('کار جدید')),
-        ]),
-      ),
-      SizedBox(
-        height: 48,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          children: ['همه', 'باز', 'عقب‌افتاده', 'انجام‌شده'].map((f) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
-            child: ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)),
-          )).toList(),
-        ),
-      ),
-      Expanded(child: _loading
-        ? const Center(child: CircularProgressIndicator())
-        : tasks.isEmpty
-          ? const Center(child: Text('برای این فیلتر کاری وجود ندارد.'))
-          : ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              itemCount: tasks.length,
-              itemBuilder: (context, index) {
-                final task = tasks[index];
-                final overdue = !task.done && task.dueAt != null && task.dueAt!.isBefore(DateTime.now());
-                final priorityLabel = task.priority == 2 ? 'زیاد' : task.priority == 0 ? 'کم' : 'معمولی';
-                final priorityColor = task.priority == 2 ? Colors.red : task.priority == 0 ? Colors.blueGrey : Colors.orange;
-                return Card(child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(children: [
-                    Checkbox(value: task.done, onChanged: (v) async { await LocalStore.instance.setTaskDone(task.id, v ?? false); await _load(); }),
-                    Expanded(child: InkWell(
-                      onTap: () => _editTask(task: task),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(task.title, style: TextStyle(fontWeight: FontWeight.w600, decoration: task.done ? TextDecoration.lineThrough : null, color: task.done ? Colors.black54 : null)),
-                        const SizedBox(height: 4),
-                        Wrap(spacing: 8, children: [
-                          Text('اولویت: $priorityLabel', style: TextStyle(fontSize: 11, color: priorityColor)),
-                          if (task.dueAt != null) Text('موعد: ${_date(task.dueAt!)}', style: TextStyle(fontSize: 11, color: overdue ? Colors.red : Colors.black54)),
-                          if (overdue) const Text('عقب‌افتاده', style: TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.bold)),
-                        ]),
-                      ]),
-                    )),
-                    IconButton(onPressed: () => _editTask(task: task), icon: const Icon(Icons.edit_outlined), tooltip: 'ویرایش'),
-                    IconButton(onPressed: () => _delete(task), icon: const Icon(Icons.delete_outline), tooltip: 'حذف'),
-                  ]),
-                ));
-              },
-            )),
+      Card(margin: const EdgeInsets.fromLTRB(12, 10, 12, 4), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [const Icon(Icons.today, color: Color(0xFF3977E8)), const SizedBox(width: 8), const Expanded(child: Text('برنامه‌ریز آفلاین روزانه', style: TextStyle(fontWeight: FontWeight.bold))), TextButton(onPressed: () => setState(() => _filter = 'برنامه امروز'), child: const Text('نمایش امروز'))]),
+        Text(today.length.toString() + ' کار زمان‌بندی‌شده · ' + (minutes / 60).toStringAsFixed(1) + ' ساعت کار باقی‌مانده'),
+        const Text('برای هر کار، اولویت، زمان شروع و مدت تقریبی تعیین کن؛ تغییرات فقط روی همین گوشی ذخیره می‌شوند.', style: TextStyle(fontSize: 11, color: Colors.black54)),
+      ]))),
+      Padding(padding: const EdgeInsets.fromLTRB(12, 4, 12, 4), child: Row(children: [
+        Expanded(child: Text(active.where((t) => !t.done).length.toString() + ' کار باز · ' + active.where((t) => t.done).length.toString() + ' انجام‌شده', style: const TextStyle(fontWeight: FontWeight.w600))),
+        FilledButton.icon(onPressed: () => _editTask(), icon: const Icon(Icons.add), label: const Text('کار جدید')),
+      ])),
+      SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 8), children:
+        ['همه','برنامه امروز','باز','عقب‌افتاده','انجام‌شده','سوابق جایگزینی'].map((f) => Padding(padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+          child: ChoiceChip(label: Text(f), selected: _filter == f, onSelected: (_) => setState(() => _filter = f)))).toList())),
+      Expanded(child: _loading ? const Center(child: CircularProgressIndicator()) : tasks.isEmpty
+        ? Center(child: Text(_filter == 'برنامه امروز' ? 'برای امروز کاری زمان‌بندی نشده است؛ یک کار جدید ثبت کن.' : 'برای این فیلتر کاری وجود ندارد.'))
+        : ListView.builder(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), itemCount: tasks.length, itemBuilder: (context, index) {
+          final task = tasks[index];
+          final overdue = !task.done && !task.isReplaced && task.dueAt != null && task.dueAt!.isBefore(DateTime.now());
+          final priorityLabel = task.priority == 2 ? 'زیاد' : task.priority == 0 ? 'کم' : 'معمولی';
+          final priorityColor = task.priority == 2 ? Colors.red : task.priority == 0 ? Colors.blueGrey : Colors.orange;
+          return Card(child: Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: Row(children: [
+            if (!task.isReplaced) Checkbox(value: task.done, onChanged: (v) async { await LocalStore.instance.setTaskDone(task.id, v ?? false); await _load(); })
+            else const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.history, color: Colors.blueGrey)),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(task.title, style: TextStyle(fontWeight: FontWeight.w600, decoration: task.done || task.isReplaced ? TextDecoration.lineThrough : null, color: task.isReplaced ? Colors.black45 : null)),
+              const SizedBox(height: 4),
+              Wrap(spacing: 8, runSpacing: 3, children: [
+                Text(task.isReplaced ? 'جایگزین‌شده' : 'اولویت: ' + priorityLabel, style: TextStyle(fontSize: 11, color: task.isReplaced ? Colors.blueGrey : priorityColor)),
+                if (task.plannedAt != null) Text('شروع: ' + _date(task.plannedAt!) + ' · ' + intl.DateFormat('HH:mm').format(task.plannedAt!), style: const TextStyle(fontSize: 11)),
+                Text('مدت: ' + task.estimatedMinutes.toString() + ' دقیقه', style: const TextStyle(fontSize: 11)),
+                if (task.dueAt != null) Text('مهلت: ' + _date(task.dueAt!), style: TextStyle(fontSize: 11, color: overdue ? Colors.red : Colors.black54)),
+                if (overdue) const Text('عقب‌افتاده', style: TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.bold)),
+              ]),
+              if (task.isReplaced && (task.replacementReason ?? '').isNotEmpty) Text('علت: ' + task.replacementReason!, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              if (task.isReplaced && task.replacedById != null) Text('شناسه کار جایگزین: ' + task.replacedById.toString(), style: const TextStyle(fontSize: 10, color: Colors.black45)),
+            ])),
+            if (!task.isReplaced) PopupMenuButton<String>(onSelected: (v) { if (v == 'edit') _editTask(task: task); if (v == 'replace') _replace(task); if (v == 'delete') _delete(task); },
+              itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('ویرایش برنامه')), PopupMenuItem(value: 'replace', child: Text('جایگزینی با حفظ سابقه')), PopupMenuItem(value: 'delete', child: Text('حذف'))]),
+          ])));
+        })),
     ]);
   }
 }
+
 class LettersTab extends StatefulWidget { const LettersTab({super.key}); @override State<LettersTab> createState() => _LettersTabState(); }
 class _LettersTabState extends State<LettersTab> {
   List<MoeinLetter> _letters = [];
@@ -449,78 +442,61 @@ class _LettersTabState extends State<LettersTab> {
 
 class RulesTab extends StatefulWidget {
   const RulesTab({super.key});
-  @override
-  State<RulesTab> createState() => _RulesTabState();
+  @override State<RulesTab> createState() => _RulesTabState();
 }
-
 class _RulesTabState extends State<RulesTab> {
   late final Future<Map<String, dynamic>> _data = _load();
-
+  final _standardSearch = TextEditingController();
+  String _query = '';
   Future<Map<String, dynamic>> _load() async {
     final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
     final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
-    final sourceData = jsonDecode(sourceText) as Map<String, dynamic>;
-    return {'rules': rules, 'sources': sourceData};
+    final standardsText = await rootBundle.loadString('assets/knowledge/accounting_standards_fa.json');
+    return {'rules': rules, 'sources': jsonDecode(sourceText) as Map<String, dynamic>,
+      'standards': jsonDecode(standardsText) as Map<String, dynamic>};
   }
-
-  @override
-  Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
-    future: _data,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) return Center(child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Text('بارگذاری قوانین با خطا روبه‌رو شد: ${snapshot.error}'),
-      ));
-      if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-      final rules = snapshot.data!['rules'] as String;
-      final sourceData = snapshot.data!['sources'] as Map<String, dynamic>;
-      final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
-      return ListView(padding: const EdgeInsets.all(12), children: [
-        const Card(child: ListTile(
-          leading: Icon(Icons.gavel, color: Color(0xFF3977E8)),
-          title: Text('قوانین و دستورالعمل‌های معین'),
-          subtitle: Text('منشور رفتاری دستیار و فهرست منابع رسمی حقوقی و مقرراتی'),
-        )),
-        Card(child: ExpansionTile(
-          initiallyExpanded: true,
-          leading: const Icon(Icons.rule),
-          title: const Text('منشور رفتاری و تخصصی معین'),
-          subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
-          children: [Padding(
-            padding: const EdgeInsets.all(16),
-            child: SelectableText(rules, textDirection: TextDirection.rtl),
-          )],
-        )),
-        Card(child: ExpansionTile(
-          leading: const Icon(Icons.account_balance),
-          title: const Text('فهرست منابع رسمی قوانین'),
-          subtitle: Text('${sources.length} منبع اولیه · نیازمند بررسی اعتبار هنگام استفاده'),
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(sourceData['notice_fa']?.toString() ?? ''),
-            ),
-            ...sources.map((item) {
-              final source = item as Map<String, dynamic>;
-              final coverage = (source['coverage'] as List<dynamic>? ?? const []).join('، ');
-              return ListTile(
-                title: Text(source['name_fa']?.toString() ?? ''),
-                subtitle: Text('${source['domain'] ?? ''} · $coverage'),
-                trailing: const Icon(Icons.open_in_new),
-                onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('نشانی منبع: ${source['url'] ?? ''}')),
-                ),
-              );
-            }),
-          ],
-        )),
-        const Padding(
-          padding: EdgeInsets.all(8),
-          child: Text('توجه: این بخش شامل منشور رفتاری و فهرست منابع است؛ متن کامل قوانین و آرشیو به‌روز مقررات هنوز به برنامه افزوده نشده است. هنگام استناد، نسخه معتبر و جاری باید از منبع رسمی بررسی شود.', style: TextStyle(color: Colors.black54)),
-        ),
-      ]);
-    },
-  );
+  @override void dispose() { _standardSearch.dispose(); super.dispose(); }
+  @override Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(future: _data, builder: (context, snapshot) {
+    if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('بارگذاری بسته دانش آفلاین ناموفق بود: ' + snapshot.error.toString())));
+    if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+    final rules = snapshot.data!['rules'] as String;
+    final sourceData = snapshot.data!['sources'] as Map<String, dynamic>;
+    final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
+    final standards = snapshot.data!['standards'] as Map<String, dynamic>;
+    final allRefs = (standards['references'] as List<dynamic>? ?? const []);
+    final refs = allRefs.where((item) {
+      final s = item as Map<String, dynamic>;
+      final q = _query.trim().toLowerCase();
+      return q.isEmpty || (s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString()).toLowerCase().contains(q);
+    }).toList();
+    final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
+    return ListView(padding: const EdgeInsets.all(12), children: [
+      const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
+      Card(child: ExpansionTile(initiallyExpanded: true, leading: const Icon(Icons.rule), title: const Text('منشور رفتاری و تخصصی معین'),
+        subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
+        children: [Padding(padding: const EdgeInsets.all(16), child: SelectableText(rules, textDirection: TextDirection.rtl))])),
+      Card(child: ExpansionTile(leading: const Icon(Icons.account_balance), title: const Text('منابع رسمی قوانین و مقررات'),
+        subtitle: Text(sources.length.toString() + ' درگاه رسمی برای مراجعه و بررسی نسخه جاری'),
+        children: [Padding(padding: const EdgeInsets.all(12), child: Text(sourceData['notice_fa']?.toString() ?? '')),
+          ...sources.map((item) { final source = item as Map<String, dynamic>; final coverage = (source['coverage'] as List<dynamic>? ?? const []).join('، ');
+            return ListTile(title: Text(source['name_fa']?.toString() ?? ''), subtitle: Text(source['domain'].toString() + ' · ' + coverage),
+              trailing: const Icon(Icons.open_in_new), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: SelectableText('نشانی منبع: ' + (source['url'] ?? '').toString())))); })])),
+      Card(child: ExpansionTile(leading: const Icon(Icons.menu_book), initiallyExpanded: true, title: const Text('استانداردهای حسابداری و گزارشگری مالی'),
+        subtitle: Text(allRefs.length.toString() + ' مرجع استانداردی · راهنمای آفلاین'),
+        children: [
+          Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text(standards['notice_fa']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Colors.black54))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: TextField(controller: _standardSearch, onChanged: (v) => setState(() => _query = v),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجوی شماره یا موضوع استاندارد', border: OutlineInputBorder()))),
+          ...refs.map((item) { final s = item as Map<String, dynamic>; return ListTile(isThreeLine: true,
+            leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
+            title: Text(s['title_fa'].toString()), subtitle: Text(s['summary_fa'].toString())); }),
+          const Divider(),
+          const Padding(padding: EdgeInsets.all(12), child: Text('چک‌لیست کنترل‌های کلیدی مدیر مالی', style: TextStyle(fontWeight: FontWeight.bold))),
+          ...checks.map((item) => ListTile(dense: true, leading: const Icon(Icons.check_circle_outline, size: 18), title: Text(item.toString()))),
+        ])),
+      const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: قوانین کامل ایران و متن رسمی استانداردها در این بسته ذخیره نشده‌اند. این نسخه شامل منشور رفتاری، فهرست مراجع رسمی و خلاصه آموزشی استانداردهای منتخب است؛ برای تصمیم یا ثبت رسمی، متن جاری و لازم‌الاجرا باید از مرجع رسمی بررسی شود.', style: TextStyle(color: Colors.black54))),
+    ]);
+  });
 }
 
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
