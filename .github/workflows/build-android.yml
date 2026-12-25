@@ -118,8 +118,8 @@ jobs:
             export MOEIN_STORE_FILE="$GITHUB_WORKSPACE/android/app/keystore/moein-release.jks"
             echo "MOEIN_STORE_FILE=$MOEIN_STORE_FILE" >> "$GITHUB_ENV"
             KEYTOOL_OUTPUT="$(keytool -list -v -keystore "$MOEIN_STORE_FILE" -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" 2>&1)"
-            printf '%s\\n' "$KEYTOOL_OUTPUT" | grep -q 'Entry type: PrivateKeyEntry'
-            ACTUAL_KEY_CERT="$(printf '%s\\n' "$KEYTOOL_OUTPUT" | awk -F': ' '/SHA256: / {gsub(/:/, "", $2); print tolower($2); exit}')"
+            printf '%s\n' "$KEYTOOL_OUTPUT" | grep -q 'Entry type: PrivateKeyEntry'
+            ACTUAL_KEY_CERT="$(printf '%s\n' "$KEYTOOL_OUTPUT" | awk -F': ' '/SHA256: / {gsub(/:/, "", $2); print tolower($2); exit}')"
             if [ -z "$ACTUAL_KEY_CERT" ] || [ "${#ACTUAL_KEY_CERT}" -ne 64 ]; then
               echo "::error::Could not read the SHA-256 certificate fingerprint from the configured private key."
               exit 1
@@ -149,11 +149,11 @@ jobs:
                   if marker not in s:
                       raise SystemExit('Could not locate Kotlin DSL buildTypes block')
                   s = s.replace(marker, block + marker, 1)
-              s, count = re.subn(r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)',
+              s, count = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
                                  'signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
               if count == 0 and 'signingConfig = signingConfigs.getByName("moeinRelease")' not in s:
-                  s, count = re.subn(r'(release\\s*\\{)',
-                                     r'\\1\\n            signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
+                  s, count = re.subn(r'(release\s*\{)',
+                                     r'\1\n            signingConfig = signingConfigs.getByName("moeinRelease")', s, count=1)
                   if count == 0:
                       raise SystemExit('Could not configure release signing in Kotlin DSL')
           else:
@@ -172,11 +172,11 @@ jobs:
                   if marker not in s:
                       raise SystemExit('Could not locate Groovy buildTypes block')
                   s = s.replace(marker, block + marker, 1)
-              s, count = re.subn(r'signingConfig\\s+signingConfigs\\.debug',
+              s, count = re.subn(r'signingConfig\s+signingConfigs\.debug',
                                  'signingConfig signingConfigs.moeinRelease', s, count=1)
               if count == 0 and 'signingConfig signingConfigs.moeinRelease' not in s:
-                  s, count = re.subn(r'(release\\s*\\{)',
-                                     r'\\1\\n            signingConfig signingConfigs.moeinRelease', s, count=1)
+                  s, count = re.subn(r'(release\s*\{)',
+                                     r'\1\n            signingConfig signingConfigs.moeinRelease', s, count=1)
                   if count == 0:
                       raise SystemExit('Could not configure release signing in Groovy DSL')
           p.write_text(s)
