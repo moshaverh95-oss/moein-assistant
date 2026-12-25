@@ -481,6 +481,29 @@ class _RulesTabState extends State<RulesTab> {
           ...sources.map((item) { final source = item as Map<String, dynamic>; final coverage = (source['coverage'] as List<dynamic>? ?? const []).join('، ');
             return ListTile(title: Text(source['name_fa']?.toString() ?? ''), subtitle: Text(source['domain'].toString() + ' · ' + coverage),
               trailing: const Icon(Icons.open_in_new), onTap: () => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: SelectableText('نشانی منبع: ' + (source['url'] ?? '').toString())))); })])),
+      Card(child: ExpansionTile(leading: const Icon(Icons.gavel), initiallyExpanded: true, title: const Text('قوانین اولویت‌دار ایران'),
+        subtitle: Text(((sourceData['priority_laws'] as List<dynamic>? ?? const []).length).toString() + ' مجموعه قانونی در اولویت بانک آفلاین'),
+        children: [
+          const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت مورد تأیید کاربر؛ متن کامل و وضعیت اعتبار مواد باید از منابع رسمی تکمیل و راستی‌آزمایی شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
+          ...(sourceData['priority_laws'] as List<dynamic>? ?? const []).map((item) {
+            final law = item as Map<String, dynamic>;
+            final scope = (law['scope_fa'] as List<dynamic>? ?? const []);
+            final related = (law['related_sources'] as List<dynamic>? ?? const []);
+            return ExpansionTile(
+              leading: CircleAvatar(child: Text(law['priority'].toString())),
+              title: Text(law['title_fa'].toString()),
+              subtitle: Text(scope.join('، ')),
+              children: [
+                if ((law['update_note_fa'] ?? '').toString().isNotEmpty)
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Text(law['update_note_fa'].toString())),
+                if ((law['official_source'] ?? '').toString().isNotEmpty)
+                  ListTile(dense: true, leading: const Icon(Icons.link), title: const Text('درگاه رسمی مرتبط'), subtitle: SelectableText(law['official_source'].toString())),
+                if (related.isNotEmpty)
+                  Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 12), child: Text('منابع مکمل: ' + related.join(' · '), style: const TextStyle(fontSize: 11, color: Colors.black54))),
+              ],
+            );
+          }),
+        ])),
       Card(child: ExpansionTile(leading: const Icon(Icons.menu_book), initiallyExpanded: true, title: const Text('استانداردهای حسابداری و گزارشگری مالی'),
         subtitle: Text(allRefs.length.toString() + ' مرجع استانداردی · راهنمای آفلاین'),
         children: [
