@@ -492,6 +492,24 @@ class _RulesTabState extends State<RulesTab> {
           border: OutlineInputBorder(),
         ),
       )),
+      FutureBuilder<List<LegalSearchResult>>(
+        future: LegalSearchService.instance.search(_query),
+        builder: (context, snapshot) {
+          if (_query.trim().isEmpty) return const SizedBox.shrink();
+          if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
+          if (snapshot.hasError) return Text('جست‌وجو ناموفق بود: ${snapshot.error}');
+          final results = snapshot.data ?? const <LegalSearchResult>[];
+          if (results.isEmpty) return const Card(child: ListTile(title: Text('نتیجه‌ای در بسته آفلاین پیدا نشد'), subtitle: Text('متن کامل قوانین هنوز در بسته موجود نیست؛ از منبع رسمی بررسی کن.')));
+          return Card(child: Column(children: [
+            const ListTile(leading: Icon(Icons.search), title: Text('نتایج جست‌وجوی محلی'), subtitle: Text('این نتایج فراداده و خلاصه‌اند، نه متن رسمی مواد قانونی.')),
+            ...results.map((r) => ListTile(
+              title: Text(r.title),
+              subtitle: Text('${r.detail}\n${r.status}\n${r.source}'),
+              isThreeLine: true,
+            )),
+          ]));
+        },
+      ),
       Card(child: ExpansionTile(initiallyExpanded: true, leading: const Icon(Icons.rule), title: const Text('منشور رفتاری و تخصصی معین'),
         subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
         children: [Padding(padding: const EdgeInsets.all(16), child: SelectableText(rules, textDirection: TextDirection.rtl))])),
