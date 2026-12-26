@@ -1,7 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -562,6 +566,67 @@ class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @ov
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
   bool _configured = false, _loading = true, _testingVoice = false, _testingApi = false;
+  Future<String?> _askBackupPassphrase({required bool confirm}) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    try {
+      return await showDialog<String>(context: context, builder: (context) => AlertDialog(
+        title: Text(confirm ? 'رمزگذاری نسخه پشتیبان' : 'رمز بازیابی پشتیبان'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: first, obscureText: true, decoration: const InputDecoration(labelText: 'رمز پشتیبان (حداقل ۱۰ نویسه)')),
+          if (confirm) TextField(controller: second, obscureText: true, decoration: const InputDecoration(labelText: 'تکرار رمز')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('انصراف')),
+          FilledButton(onPressed: () {
+            if (first.text.trim().length < 10 || (confirm && first.text != second.text)) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('رمز باید حداقل ۱۰ نویسه باشد و تکرار آن یکسان باشد.')));
+              return;
+            }
+            Navigator.pop(context, first.text);
+          }, child: const Text('ادامه')),
+        ],
+      ));
+    } finally {
+      first.dispose();
+      second.dispose();
+    }
+  }
+
+  Future<void> _createBackup() async {
+    final password = await _askBackupPassphrase(confirm: true);
+    if (password == null) return;
+    try {
+      final data = await LocalStore.instance.exportEncryptedBackup(password);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/moein-backup-${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(data, flush: true);
+      await Share.shareXFiles([XFile(file.path)], text: 'نسخه پشتیبان رمزگذاری‌شده MOEIN ASSISTANT');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت پشتیبان ناموفق بود: $e')));
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    if (picked == null || picked.files.single.bytes == null) return;
+    final password = await _askBackupPassphrase(confirm: false);
+    if (password == null) return;
+    final approved = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('بازیابی اطلاعات؟'),
+      content: const Text('اطلاعات فعلی صندوقچه، کارها و اندیکاتور با اطلاعات فایل پشتیبان جایگزین می‌شود. قبل از ادامه، از اطلاعات فعلی نسخه پشتیبان بگیر.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('بازیابی و جایگزینی'))],
+    ));
+    if (approved != true) return;
+    try {
+      await LocalStore.instance.restoreEncryptedBackup(utf8.decode(picked.files.single.bytes! ), password);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی انجام شد. بخش‌های صندوقچه، مدیریت و اندیکاتور را دوباره باز کن.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی انجام نشد؛ رمز یا فایل را بررسی کن: $e')));
+    }
+  }
+
   Future<void> _testVoice() async {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
@@ -643,6 +708,13 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: _testingVoice ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.volume_up),
       label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
     ),
+    const Divider(height: 28),
+    const Text('پشتیبان‌گیری و بازیابی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 6),
+    const Text('نسخه پشتیبان شامل صندوقچه رمزگذاری‌شده، کارها، دفتر اندیکاتور و کلید لازم برای بازکردن صندوقچه است. فایل با رمز انتخابی تو محافظت می‌شود؛ رمز را در جای امن نگه دار، چون بدون آن بازیابی ممکن نیست.'),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(onPressed: _createBackup, icon: const Icon(Icons.backup), label: const Text('ساخت و اشتراک‌گذاری نسخه پشتیبان')),
+    OutlinedButton.icon(onPressed: _restoreBackup, icon: const Icon(Icons.restore), label: const Text('بازیابی از فایل پشتیبان')),
     const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده هنوز باید تکمیل شود.')),
     const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
   ]);
