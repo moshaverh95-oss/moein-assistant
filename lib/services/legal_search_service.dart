@@ -58,6 +58,9 @@ class LegalSearchService {
   }
 
   Future<String> contextFor(String query) async {
+    final normalized = normalize(query);
+    const legalTerms = ['قانون', 'ماده', 'تبصره', 'مالیات', 'بیمه', 'تامین اجتماعی', 'تأمین اجتماعی', 'حقوق', 'کار', 'لایحه', 'استاندارد', 'حسابداری', 'اظهارنامه', 'جریمه', 'سامانه مودیان', 'سامانه مؤدیان'];
+    if (!legalTerms.any((term) => normalized.contains(normalize(term)))) return '';
     final results = await search(query);
     if (results.isEmpty) return 'برای پرسش «$query» در بسته محلی، متن ماده یا سند قابل استناد پیدا نشد. ماده، شماره، نرخ یا مهلت قانونی را حدس نزن؛ از کاربر سند/منبع بخواه یا وضعیت را نیازمند بررسی رسمی اعلام کن.';
     return results.map((r) => '- ${r.title}\n  موضوع: ${r.detail}\n  وضعیت: ${r.status}\n  منبع: ${r.source}').join('\n');
