@@ -140,7 +140,7 @@ jobs:
               }
               '''
               source = source.replace('android {', 'android {\n' + block, 1)
-              source, count = re.subn(r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
+              source, count = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
           else:
               block = '''
               signingConfigs {
@@ -153,7 +153,7 @@ jobs:
               }
               '''
               source = source.replace('android {', 'android {\n' + block, 1)
-              source, count = re.subn(r'signingConfig\\s+signingConfigs\\.debug', 'signingConfig signingConfigs.moeinRelease', source)
+              source, count = re.subn(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.moeinRelease', source)
           if count == 0:
               raise SystemExit('Could not replace generated release debug signing config')
           target.write_text(source)
