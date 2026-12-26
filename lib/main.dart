@@ -1,13 +1,18 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart' as intl;
 import 'package:shamsi_date/shamsi_date.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import 'services/ai_service.dart';
 import 'services/local_store.dart';
+import 'services/legal_search_service.dart';
 import 'services/persian_tts_service.dart';
 
 Future<void> main() async {
@@ -89,7 +94,7 @@ class DashboardPage extends StatelessWidget {
       ),
       const Card(child: ListTile(leading: Icon(Icons.mic, color: Color(0xFF3977E8)), title: Text('گفت‌وگوی صوتی'), subtitle: Text('در بخش گفت‌وگو، دکمه میکروفون را برای تبدیل گفتار به متن بزن.'))),
       const Card(child: ListTile(leading: Icon(Icons.cloud_outlined, color: Color(0xFF3977E8)), title: Text('اتصال هوش مصنوعی اختیاری'), subtitle: Text('برای پاسخ آنلاین باید کلید API شخصی را در تنظیمات وارد کنی. هزینه سرویس خارج از برنامه محاسبه می‌شود.'))),
-      const Padding(padding: EdgeInsets.all(8), child: Text('نسخه ۵.۸.۰ · برخی قابلیت‌های سیستمی مانند بیدارباش دقیق، تماس و کنترل وای‌فای هنوز در این نسخه پیاده‌سازی نشده‌اند.', style: TextStyle(color: Colors.black54, fontSize: 12))),
+      const Padding(padding: EdgeInsets.all(8), child: Text('نسخه ۵.۹.۱ · برخی قابلیت‌های سیستمی مانند بیدارباش دقیق، تماس و کنترل وای‌فای هنوز در این نسخه پیاده‌سازی نشده‌اند.', style: TextStyle(color: Colors.black54, fontSize: 12))),
     ]);
   }
 }
@@ -147,7 +152,8 @@ class _ChatPageState extends State<ChatPage> {
     final text = _input.text.trim(); if (text.isEmpty || _busy) return;
     setState(() { _lines.add(_ChatLine(text, true)); _history.add({'role': 'user', 'content': text}); _input.clear(); _busy = true; });
     try {
-      final answer = await AiService.instance.reply(_history);
+      final legalContext = await LegalSearchService.instance.contextFor(text);
+      final answer = await AiService.instance.reply(_history, legalContext: legalContext);
       if (!mounted) return;
       setState(() { _lines.add(_ChatLine(answer, false)); _history.add({'role': 'assistant', 'content': answer}); });
       if (_ttsReady) {
@@ -448,6 +454,7 @@ class _RulesTabState extends State<RulesTab> {
   late final Future<Map<String, dynamic>> _data = _load();
   final _standardSearch = TextEditingController();
   String _query = '';
+  Future<List<LegalSearchResult>>? _searchFuture;
   Future<Map<String, dynamic>> _load() async {
     final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
     final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
@@ -464,10 +471,15 @@ class _RulesTabState extends State<RulesTab> {
     final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
     final standards = snapshot.data!['standards'] as Map<String, dynamic>;
     final allRefs = (standards['references'] as List<dynamic>? ?? const []);
+    final normalizedQuery = LegalSearchService.normalize(_query);
     final refs = allRefs.where((item) {
       final s = item as Map<String, dynamic>;
-      final q = _query.trim().toLowerCase();
-      return q.isEmpty || (s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString()).toLowerCase().contains(q);
+      final searchable = [
+        s['code'], s['title_fa'], s['summary_fa'], s['reason_fa'],
+        s['description_fa'], s['priority'], s['status_fa'],
+      ].whereType<Object>().join(' ');
+      return normalizedQuery.isEmpty ||
+          LegalSearchService.normalize(searchable).contains(normalizedQuery);
     }).toList();
     final laws = (sourceData['priority_laws'] as List<dynamic>? ?? const []);
     final matchingLaws = laws.where((item) {
@@ -476,15 +488,24 @@ class _RulesTabState extends State<RulesTab> {
         law['title_fa'], law['id'], law['update_note_fa'],
         ...(law['scope_fa'] as List<dynamic>? ?? const []),
         ...(law['related_sources'] as List<dynamic>? ?? const []),
-      ].whereType<Object>().join(' ').toLowerCase();
-      return _query.trim().isEmpty || searchable.contains(_query.trim().toLowerCase());
+      ].whereType<Object>().join(' ');
+      return normalizedQuery.isEmpty ||
+          LegalSearchService.normalize(searchable).contains(normalizedQuery);
     }).toList();
     final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
     return ListView(padding: const EdgeInsets.all(12), children: [
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
       Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: TextField(
         controller: _standardSearch,
-        onChanged: (v) => setState(() => _query = v),
+        onChanged: (v) {
+          setState(() {
+            _query = v;
+            final q = v.trim();
+            _searchFuture = q.isEmpty
+                ? null
+                : LegalSearchService.instance.search(q, limit: 8);
+          });
+        },
         decoration: const InputDecoration(
           prefixIcon: Icon(Icons.search),
           hintText: 'جست‌وجوی آفلاین در قوانین و استانداردها',
@@ -492,6 +513,29 @@ class _RulesTabState extends State<RulesTab> {
           border: OutlineInputBorder(),
         ),
       )),
+      FutureBuilder<List<LegalSearchResult>>(
+        future: _searchFuture,
+        builder: (context, snapshot) {
+          if (_query.trim().isEmpty || _searchFuture == null) return const SizedBox.shrink();
+          if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
+          if (snapshot.hasError) return Text('جست‌وجو ناموفق بود: ${snapshot.error}');
+          final results = snapshot.data ?? const <LegalSearchResult>[];
+          if (results.isEmpty) return const Card(child: ListTile(title: Text('نتیجه‌ای در بسته آفلاین پیدا نشد'), subtitle: Text('عبارت دیگری جست‌وجو کن یا نسخه جاری را از مرجع رسمی بررسی کن.')));
+          return Card(child: Column(children: [
+            const ListTile(leading: Icon(Icons.search), title: Text('نتایج جست‌وجوی محلی'), subtitle: Text('متن مواد قانونی و استانداردهای منتخب، در صورت وجود در بسته، از همین‌جا نمایش داده می‌شود.')),
+            ...results.map((r) => ListTile(
+              title: Text(r.title),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SelectableText(r.detail, textDirection: TextDirection.rtl),
+                const SizedBox(height: 6),
+                Text(r.status, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                SelectableText(r.source, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11)),
+              ]),
+              isThreeLine: true,
+            )),
+          ]));
+        },
+      ),
       Card(child: ExpansionTile(initiallyExpanded: true, leading: const Icon(Icons.rule), title: const Text('منشور رفتاری و تخصصی معین'),
         subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
         children: [Padding(padding: const EdgeInsets.all(16), child: SelectableText(rules, textDirection: TextDirection.rtl))])),
@@ -504,7 +548,7 @@ class _RulesTabState extends State<RulesTab> {
       Card(child: ExpansionTile(leading: const Icon(Icons.gavel), initiallyExpanded: true, title: const Text('قوانین اولویت‌دار ایران'),
         subtitle: Text(matchingLaws.length.toString() + ' نتیجه از ' + laws.length.toString() + ' مجموعه اولویت‌دار'),
         children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت مورد تأیید کاربر؛ متن کامل و وضعیت اعتبار مواد باید از منابع رسمی تکمیل و راستی‌آزمایی شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
+          const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت قوانین؛ تعداد مواد واردشده در بسته آفلاین نمایش داده می‌شود و اعتبار روز هر ماده باید با مرجع رسمی تطبیق شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
           ...matchingLaws.map((item) {
             final law = item as Map<String, dynamic>;
             final scope = (law['scope_fa'] as List<dynamic>? ?? const []);
@@ -512,7 +556,7 @@ class _RulesTabState extends State<RulesTab> {
             return ExpansionTile(
               leading: CircleAvatar(child: Text(law['priority'].toString())),
               title: Text(law['title_fa'].toString()),
-              subtitle: Text(scope.join('، ')),
+              subtitle: Text('${scope.join('، ')}${(law['article_count'] ?? 0) > 0 ? '\nمتن آفلاین: ${law['article_count']} ماده/بخش' : ''}'),
               children: [
                 if ((law['update_note_fa'] ?? '').toString().isNotEmpty)
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Text(law['update_note_fa'].toString())),
@@ -528,22 +572,150 @@ class _RulesTabState extends State<RulesTab> {
         subtitle: Text(allRefs.length.toString() + ' مرجع استانداردی · راهنمای آفلاین'),
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text(standards['notice_fa']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Colors.black54))),
-          ...refs.map((item) { final s = item as Map<String, dynamic>; return ListTile(isThreeLine: true,
-            leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
-            title: Text(s['title_fa'].toString()), subtitle: Text(s['summary_fa'].toString())); }),
+          ...refs.map((item) {
+            final s = item as Map<String, dynamic>;
+            final fullText = s['full_text_fa']?.toString() ?? '';
+            final summary = s['summary_fa']?.toString() ?? s['reason_fa']?.toString() ?? '';
+            final status = s['status_fa']?.toString() ?? '';
+            return ListTile(
+              isThreeLine: true,
+              leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
+              title: Text(s['title_fa'].toString()),
+              subtitle: Text('$summary\n$status'),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text('${s['code']} · ${s['title_fa']}'),
+                  content: SizedBox(
+                    width: double.maxFinite,
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        fullText.isNotEmpty ? fullText : (summary + '\n' + status),
+                        textDirection: TextDirection.rtl,
+                      ),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('بستن')),
+                  ],
+                ),
+              ),
+            );
+          }),
           const Divider(),
           const Padding(padding: EdgeInsets.all(12), child: Text('چک‌لیست کنترل‌های کلیدی مدیر مالی', style: TextStyle(fontWeight: FontWeight.bold))),
           ...checks.map((item) => ListTile(dense: true, leading: const Icon(Icons.check_circle_outline, size: 18), title: Text(item.toString()))),
         ])),
-      const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: قوانین کامل ایران و متن رسمی استانداردها در این بسته ذخیره نشده‌اند. این نسخه شامل منشور رفتاری، فهرست مراجع رسمی و خلاصه آموزشی استانداردهای منتخب است؛ برای تصمیم یا ثبت رسمی، متن جاری و لازم‌الاجرا باید از مرجع رسمی بررسی شود.', style: TextStyle(color: Colors.black54))),
+      const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: متن قوانین و استانداردهای منتخب برای جست‌وجوی آفلاین وارد بسته شده است. متن گردآوری‌شده باید از نظر آخرین اصلاحیه، نسخ و وضعیت لازم‌الاجرا بودن با مرجع رسمی تطبیق شود؛ برای تصمیم یا ثبت رسمی، صرفاً به نتیجه جست‌وجو اکتفا نکن.', style: TextStyle(color: Colors.black54))),
     ]);
   });
+}
+
+class _BackupPassphraseDialog extends StatefulWidget {
+  const _BackupPassphraseDialog({required this.confirm});
+  final bool confirm;
+
+  @override
+  State<_BackupPassphraseDialog> createState() => _BackupPassphraseDialogState();
+}
+
+class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
+  final _first = TextEditingController();
+  final _second = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _second.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_first.text.trim().length < 10 ||
+        (widget.confirm && _first.text != _second.text)) {
+      setState(() => _error = 'رمز باید حداقل ۱۰ نویسه باشد و تکرار آن یکسان باشد.');
+      return;
+    }
+    Navigator.of(context).pop(_first.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.confirm ? 'رمزگذاری نسخه پشتیبان' : 'رمز بازیابی پشتیبان'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(
+        controller: _first,
+        obscureText: true,
+        decoration: const InputDecoration(labelText: 'رمز پشتیبان (حداقل ۱۰ نویسه)'),
+      ),
+      if (widget.confirm)
+        TextField(
+          controller: _second,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'تکرار رمز'),
+        ),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_error!, style: const TextStyle(color: Colors.red)),
+        ),
+    ]),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('انصراف'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('ادامه')),
+    ],
+  );
 }
 
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
   bool _configured = false, _loading = true, _testingVoice = false, _testingApi = false;
+  Future<String?> _askBackupPassphrase({required bool confirm}) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _BackupPassphraseDialog(confirm: confirm),
+    );
+  }
+
+  Future<void> _createBackup() async {
+    final password = await _askBackupPassphrase(confirm: true);
+    if (password == null) return;
+    try {
+      final data = await LocalStore.instance.exportEncryptedBackup(password);
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/moein-backup-${DateTime.now().millisecondsSinceEpoch}.json');
+      await file.writeAsString(data, flush: true);
+      await Share.shareXFiles([XFile(file.path)], text: 'نسخه پشتیبان رمزگذاری‌شده MOEIN ASSISTANT');
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ساخت پشتیبان ناموفق بود: $e')));
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+    if (picked == null || picked.files.single.bytes == null) return;
+    final password = await _askBackupPassphrase(confirm: false);
+    if (password == null) return;
+    final approved = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('بازیابی اطلاعات؟'),
+      content: const Text('اطلاعات فعلی صندوقچه، کارها و اندیکاتور با اطلاعات فایل پشتیبان جایگزین می‌شود. قبل از ادامه، از اطلاعات فعلی نسخه پشتیبان بگیر.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('بازیابی و جایگزینی'))],
+    ));
+    if (approved != true) return;
+    try {
+      await LocalStore.instance.restoreEncryptedBackup(utf8.decode(picked.files.single.bytes! ), password);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('بازیابی انجام شد. بخش‌های صندوقچه، مدیریت و اندیکاتور را دوباره باز کن.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی انجام نشد؛ رمز یا فایل را بررسی کن: $e')));
+    }
+  }
+
   Future<void> _testVoice() async {
     if (_testingVoice) return;
     setState(() => _testingVoice = true);
@@ -625,7 +797,14 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: _testingVoice ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.volume_up),
       label: Text(_testingVoice ? 'در حال آزمایش...' : 'پخش صدای آزمایشی معین'),
     ),
-    const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده هنوز باید تکمیل شود.')),
-    const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، بکاپ و بازیابی، جست‌وجوی داخل فایل‌ها و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
+    const Divider(height: 28),
+    const Text('پشتیبان‌گیری و بازیابی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+    const SizedBox(height: 6),
+    const Text('نسخه پشتیبان شامل صندوقچه رمزگذاری‌شده، کارها، دفتر اندیکاتور و کلید لازم برای بازکردن صندوقچه است. فایل با رمز انتخابی تو محافظت می‌شود؛ رمز را در جای امن نگه دار، چون بدون آن بازیابی ممکن نیست.'),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(onPressed: _createBackup, icon: const Icon(Icons.backup), label: const Text('ساخت و اشتراک‌گذاری نسخه پشتیبان')),
+    OutlinedButton.icon(onPressed: _restoreBackup, icon: const Icon(Icons.restore), label: const Text('بازیابی از فایل پشتیبان')),
+    const Divider(height: 28), const Text('حریم خصوصی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.lock), title: Text('صندوقچه با AES-256-GCM رمزگذاری می‌شود'), subtitle: Text('کلید رمزگذاری در فضای امن سیستم‌عامل ذخیره می‌شود. حذف برنامه یا پاک‌شدن داده‌های امن ممکن است بازیابی صندوقچه را ناممکن کند؛ نسخه پشتیبان رمزگذاری‌شده با رمز انتخابی کاربر در تنظیمات قابل ساخت و بازیابی است.')),
+    const Divider(height: 28), const Text('وضعیت قابلیت‌ها', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)), const ListTile(leading: Icon(Icons.check_circle, color: Colors.green), title: Text('چت متنی، گفتار به متن، خواندن پاسخ، صندوقچه، کارها و اندیکاتور محلی')), const ListTile(leading: Icon(Icons.pending_outlined), title: Text('آلارم دقیق پس‌زمینه، جست‌وجوی داخل فایل‌ها و کنترل تماس/سیستم‌عامل در نسخه‌های بعدی')),
   ]);
 }
