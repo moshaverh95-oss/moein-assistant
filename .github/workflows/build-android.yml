@@ -121,8 +121,8 @@ jobs:
           fi
           printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/moein-release-key.jks
           test -s android/app/moein-release-key.jks
-          keytool -list -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" >/dev/null
-          echo "Private keystore and alias validated."
+          keytool -list -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" || { echo "::error::The private keystore could not be opened with MOEIN_STORE_PASSWORD."; exit 1; }
+          echo "Private keystore password validated; proceeding to Gradle signing."
           python3 - <<'PY'
           from pathlib import Path
           import re
