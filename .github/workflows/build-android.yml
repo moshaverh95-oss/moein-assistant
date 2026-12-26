@@ -140,7 +140,7 @@ jobs:
               }
               '''
               source = source.replace('android {', 'android {\n' + block, 1)
-              source, count = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
+              source, count = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
           else:
               block = '''
               signingConfigs {
