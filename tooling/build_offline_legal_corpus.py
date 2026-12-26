@@ -145,7 +145,7 @@ def split_articles(text: str, source: dict, retrieved: str) -> list[dict]:
             "article_number": number,
             "body_fa": raw,
             "status_fa": status,
-            "source_url": source["url"],
+            "source_url": source.get("resolved_url", source["url"]),
             "official_source_url": source["official"],
             "enactment_date": source["enactment"],
             "source_retrieved_at": retrieved,
@@ -170,9 +170,9 @@ def fetch_source(source: dict, session: requests.Session) -> tuple[str, str]:
             response.raise_for_status()
             response.encoding = response.apparent_encoding or "utf-8"
             text = extract_main_text(response.text)
+            source["resolved_url"] = url
             articles = split_articles(text, source, datetime.now(timezone.utc).isoformat())
             if len(articles) >= source["min_articles"]:
-                source["resolved_url"] = url
                 return text, url
             errors.append(f"{url}: only {len(articles)} articles parsed")
         except Exception as exc:
@@ -205,6 +205,19 @@ def main() -> None:
         print(f"Imported {source['law_id']}: {len(items)} article records from {resolved}")
 
     data["documents"] = documents
+    counts = {}
+    for item in documents:
+        counts[item["law_id"]] = counts.get(item["law_id"], 0) + 1
+    for law in data.get("priority_laws", []):
+        law_id = law.get("id")
+        if law_id in counts:
+            law["content_status"] = "full_text_imported_offline_official_validation_pending"
+            law["article_count"] = counts[law_id]
+            law["last_corpus_import_at"] = retrieved
+    data["notice_fa"] = (
+        "متن مواد قوانین اولویت‌دار برای جست‌وجوی آفلاین در بسته برنامه وارد می‌شود. "
+        "منبع هر ماده و وضعیت نیازمند تطبیق رسمی در نتیجه جست‌وجو نمایش داده می‌شود."
+    )
     data["corpus_build"] = {
         "built_at": retrieved,
         "article_count": len(documents),
