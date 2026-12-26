@@ -470,10 +470,15 @@ class _RulesTabState extends State<RulesTab> {
     final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
     final standards = snapshot.data!['standards'] as Map<String, dynamic>;
     final allRefs = (standards['references'] as List<dynamic>? ?? const []);
+    final normalizedQuery = LegalSearchService.normalize(_query);
     final refs = allRefs.where((item) {
       final s = item as Map<String, dynamic>;
-      final q = _query.trim().toLowerCase();
-      return q.isEmpty || (s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString()).toLowerCase().contains(q);
+      final searchable = [
+        s['code'], s['title_fa'], s['summary_fa'], s['reason_fa'],
+        s['description_fa'], s['priority'],
+      ].whereType<Object>().join(' ');
+      return normalizedQuery.isEmpty ||
+          LegalSearchService.normalize(searchable).contains(normalizedQuery);
     }).toList();
     final laws = (sourceData['priority_laws'] as List<dynamic>? ?? const []);
     final matchingLaws = laws.where((item) {
@@ -482,8 +487,9 @@ class _RulesTabState extends State<RulesTab> {
         law['title_fa'], law['id'], law['update_note_fa'],
         ...(law['scope_fa'] as List<dynamic>? ?? const []),
         ...(law['related_sources'] as List<dynamic>? ?? const []),
-      ].whereType<Object>().join(' ').toLowerCase();
-      return _query.trim().isEmpty || searchable.contains(_query.trim().toLowerCase());
+      ].whereType<Object>().join(' ');
+      return normalizedQuery.isEmpty ||
+          LegalSearchService.normalize(searchable).contains(normalizedQuery);
     }).toList();
     final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
     return ListView(padding: const EdgeInsets.all(12), children: [
