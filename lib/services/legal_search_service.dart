@@ -77,6 +77,7 @@ class LegalSearchService {
     if (q.isEmpty) return const [];
 
     final out = <LegalSearchResult>[];
+    final documents = _laws!['documents'] as List<dynamic>? ?? const [];
     final lawItems = _laws!['priority_laws'] as List<dynamic>? ?? const [];
     for (final item in lawItems) {
       if (item is! Map<String, dynamic>) continue;
@@ -88,20 +89,22 @@ class LegalSearchService {
         ...(item['related_sources'] as List<dynamic>? ?? const []),
       ];
       if (_matches(query, fields)) {
+        final lawId = item['id']?.toString() ?? '';
+        final articleCount = documents.where((doc) =>
+          doc is Map<String, dynamic> && doc['law_id']?.toString() == lawId
+        ).length;
         out.add(LegalSearchResult(
           title: item['title_fa']?.toString() ?? 'قانون',
           detail: (item['scope_fa'] as List<dynamic>? ?? const []).join('، '),
-          status: 'فقط اطلاعات شناسنامه‌ای؛ متن رسمی مواد در بسته آفلاین موجود نیست.',
+          status: articleCount > 0
+              ? 'متن $articleCount ماده/بخش از این سند در بسته آفلاین وارد شده است؛ وضعیت اعتبار مواد را با منبع رسمی تطبیق دهید.'
+              : 'فعلاً فقط اطلاعات شناسنامه‌ای این سند در بسته آفلاین موجود است.',
           source: item['official_source']?.toString() ?? '',
         ));
       }
     }
 
-    // Full-text documents can be added to legal_sources_fa.json using:
-    // documents: [{law_id, title_fa, article_number, body_fa, status_fa,
-    // source_url, amended_at}]. The current package intentionally does not
-    // pretend metadata is the official text of a law.
-    final documents = _laws!['documents'] as List<dynamic>? ?? const [];
+    // Full-text statute articles are imported by tooling/build_offline_legal_corpus.py.
     for (final item in documents) {
       if (item is! Map<String, dynamic>) continue;
       final fields = <Object?>[
