@@ -156,6 +156,14 @@ class LegalSearchService {
       }
     }
 
+    // Put exact title/article-number hits ahead of documents that merely cite
+    // the same number or phrase somewhere in their body text.
+    out.sort((a, b) {
+      final aTitle = _matches(query, [a.title]);
+      final bTitle = _matches(query, [b.title]);
+      if (aTitle == bTitle) return 0;
+      return aTitle ? -1 : 1;
+    });
     return out.take(limit).toList();
   }
 
