@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - release/5.9.1
     tags:
       - 'v*'
   pull_request:
