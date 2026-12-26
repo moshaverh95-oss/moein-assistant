@@ -570,35 +570,75 @@ class _RulesTabState extends State<RulesTab> {
   });
 }
 
+class _BackupPassphraseDialog extends StatefulWidget {
+  const _BackupPassphraseDialog({required this.confirm});
+  final bool confirm;
+
+  @override
+  State<_BackupPassphraseDialog> createState() => _BackupPassphraseDialogState();
+}
+
+class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
+  final _first = TextEditingController();
+  final _second = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _first.dispose();
+    _second.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (_first.text.trim().length < 10 ||
+        (widget.confirm && _first.text != _second.text)) {
+      setState(() => _error = 'رمز باید حداقل ۱۰ نویسه باشد و تکرار آن یکسان باشد.');
+      return;
+    }
+    Navigator.of(context).pop(_first.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.confirm ? 'رمزگذاری نسخه پشتیبان' : 'رمز بازیابی پشتیبان'),
+    content: Column(mainAxisSize: MainAxisSize.min, children: [
+      TextField(
+        controller: _first,
+        obscureText: true,
+        decoration: const InputDecoration(labelText: 'رمز پشتیبان (حداقل ۱۰ نویسه)'),
+      ),
+      if (widget.confirm)
+        TextField(
+          controller: _second,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'تکرار رمز'),
+        ),
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(_error!, style: const TextStyle(color: Colors.red)),
+        ),
+    ]),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('انصراف'),
+      ),
+      FilledButton(onPressed: _submit, child: const Text('ادامه')),
+    ],
+  );
+}
+
 class SettingsPage extends StatefulWidget { const SettingsPage({super.key}); @override State<SettingsPage> createState() => _SettingsPageState(); }
 class _SettingsPageState extends State<SettingsPage> {
   final _key = TextEditingController();
   bool _configured = false, _loading = true, _testingVoice = false, _testingApi = false;
-  Future<String?> _askBackupPassphrase({required bool confirm}) async {
-    final first = TextEditingController();
-    final second = TextEditingController();
-    try {
-      return await showDialog<String>(context: context, builder: (context) => AlertDialog(
-        title: Text(confirm ? 'رمزگذاری نسخه پشتیبان' : 'رمز بازیابی پشتیبان'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: first, obscureText: true, decoration: const InputDecoration(labelText: 'رمز پشتیبان (حداقل ۱۰ نویسه)')),
-          if (confirm) TextField(controller: second, obscureText: true, decoration: const InputDecoration(labelText: 'تکرار رمز')),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('انصراف')),
-          FilledButton(onPressed: () {
-            if (first.text.trim().length < 10 || (confirm && first.text != second.text)) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('رمز باید حداقل ۱۰ نویسه باشد و تکرار آن یکسان باشد.')));
-              return;
-            }
-            Navigator.pop(context, first.text);
-          }, child: const Text('ادامه')),
-        ],
-      ));
-    } finally {
-      first.dispose();
-      second.dispose();
-    }
+  Future<String?> _askBackupPassphrase({required bool confirm}) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _BackupPassphraseDialog(confirm: confirm),
+    );
   }
 
   Future<void> _createBackup() async {
