@@ -101,7 +101,7 @@ class AiService {
     try {
       final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
       final sources = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
-      return '$fallback\n\n--- منشور رفتاری بارگذاری‌شده ---\n$rules\n\n--- فهرست اولیه منابع رسمی (صرفاً راهنمای جست‌وجو؛ نه متن قوانین) ---\n$sources';
+      return '$fallback\n\n--- منشور رفتاری بارگذاری‌شده ---\n$rules\n\n--- فهرست اولیه منابع رسمی (صرفاً راهنمای جست‌وجو؛ نه متن قوانین) ---\n$sources\n\n--- نتایج جست‌وجوی محلی مرتبط ---\n$legalContext';
     } catch (_) {
       return legalContext.isEmpty ? fallback : '$fallback\\n\\n--- نتایج جست‌وجوی محلی مرتبط ---\\n$legalContext';
     }
