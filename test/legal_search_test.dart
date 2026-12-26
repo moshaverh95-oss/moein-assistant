@@ -48,6 +48,24 @@ void main() {
     expect(results.any((result) => result.source.startsWith('http')), isTrue);
   });
 
+
+  test('returns full text of selected accounting standard 8', () async {
+    final results = await LegalSearchService.instance.search('استاندارد ۸ موجودی مواد و کالا');
+    expect(results, isNotEmpty);
+    expect(
+      results.any((result) =>
+        result.title.contains('استاندارد 8') && result.detail.length > 1000),
+      isTrue,
+    );
+  });
+
+  test('recognizes current revenue and lease standards 43 and 44', () async {
+    final revenue = await LegalSearchService.instance.search('استاندارد ۴۳ قرارداد با مشتریان');
+    final leases = await LegalSearchService.instance.search('استاندارد ۴۴ اجاره ها');
+    expect(revenue.any((r) => r.title.contains('استاندارد 43') && r.detail.length > 1000), isTrue);
+    expect(leases.any((r) => r.title.contains('استاندارد 44') && r.detail.length > 1000), isTrue);
+  });
+
   test('does not claim that metadata is full legal text', () async {
     final results = await LegalSearchService.instance.search('قانون مالیات بر ارزش افزوده');
     expect(results, isNotEmpty);
