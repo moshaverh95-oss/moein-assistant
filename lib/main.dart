@@ -454,6 +454,7 @@ class _RulesTabState extends State<RulesTab> {
   late final Future<Map<String, dynamic>> _data = _load();
   final _standardSearch = TextEditingController();
   String _query = '';
+  Future<List<LegalSearchResult>>? _searchFuture;
   Future<Map<String, dynamic>> _load() async {
     final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
     final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
@@ -496,7 +497,15 @@ class _RulesTabState extends State<RulesTab> {
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
       Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: TextField(
         controller: _standardSearch,
-        onChanged: (v) => setState(() => _query = v),
+        onChanged: (v) {
+          setState(() {
+            _query = v;
+            final q = v.trim();
+            _searchFuture = q.isEmpty
+                ? null
+                : LegalSearchService.instance.search(q, limit: 8);
+          });
+        },
         decoration: const InputDecoration(
           prefixIcon: Icon(Icons.search),
           hintText: 'جست‌وجوی آفلاین در قوانین و استانداردها',
@@ -505,9 +514,9 @@ class _RulesTabState extends State<RulesTab> {
         ),
       )),
       FutureBuilder<List<LegalSearchResult>>(
-        future: LegalSearchService.instance.search(_query),
+        future: _searchFuture,
         builder: (context, snapshot) {
-          if (_query.trim().isEmpty) return const SizedBox.shrink();
+          if (_query.trim().isEmpty || _searchFuture == null) return const SizedBox.shrink();
           if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
           if (snapshot.hasError) return Text('جست‌وجو ناموفق بود: ${snapshot.error}');
           final results = snapshot.data ?? const <LegalSearchResult>[];
