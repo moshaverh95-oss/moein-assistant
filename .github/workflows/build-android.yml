@@ -132,14 +132,14 @@ jobs:
           release = source.find('release {', build_types)
           if build_types < 0 or release < 0:
               raise SystemExit('Generated release buildTypes block was not found')
-          source = re.sub(r'^\\s*signingConfig\\s*=.*$', '', source, flags=re.M)
-          source = re.sub(r'^\\s*signingConfig\\s+.*$', '', source, flags=re.M)
+          source = re.sub(r'^\s*signingConfig\s*=.*$', '', source, flags=re.M)
+          source = re.sub(r'^\s*signingConfig\s+.*$', '', source, flags=re.M)
           release = source.find('release {', source.find('buildTypes'))
           insert_at = release + len('release {')
           if target.suffix == '.kts':
-              signing_line = '\\n            signingConfig = signingConfigs.getByName("moeinRelease")'
+              signing_line = '\n            signingConfig = signingConfigs.getByName("moeinRelease")'
           else:
-              signing_line = '\\n            signingConfig signingConfigs.moeinRelease'
+              signing_line = '\n            signingConfig signingConfigs.moeinRelease'
           source = source[:insert_at] + signing_line + source[insert_at:]
           if 'moeinRelease' not in source:
               raise SystemExit('Private release signing config was not inserted')
