@@ -128,34 +128,21 @@ jobs:
           groovy = Path('android/app/build.gradle')
           target = kts if kts.exists() else groovy
           source = target.read_text()
+          build_types = source.find('buildTypes')
+          release = source.find('release {', build_types)
+          if build_types < 0 or release < 0:
+              raise SystemExit('Generated release buildTypes block was not found')
+          source = re.sub(r'^\\s*signingConfig\\s*=.*$', '', source, flags=re.M)
+          source = re.sub(r'^\\s*signingConfig\\s+.*$', '', source, flags=re.M)
+          release = source.find('release {', source.find('buildTypes'))
+          insert_at = release + len('release {')
           if target.suffix == '.kts':
-              block = '''
-              signingConfigs {
-                  create("moeinRelease") {
-                      storeFile = file("moein-release-key.jks")
-                      storePassword = System.getenv("MOEIN_STORE_PASSWORD")
-                      keyAlias = System.getenv("MOEIN_KEY_ALIAS")
-                      keyPassword = System.getenv("MOEIN_KEY_PASSWORD")
-                  }
-              }
-              '''
-              source = source.replace('android {', 'android {\n' + block, 1)
-              source, count = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
+              signing_line = '\\n            signingConfig = signingConfigs.getByName("moeinRelease")'
           else:
-              block = '''
-              signingConfigs {
-                  moeinRelease {
-                      storeFile file("moein-release-key.jks")
-                      storePassword System.getenv("MOEIN_STORE_PASSWORD")
-                      keyAlias System.getenv("MOEIN_KEY_ALIAS")
-                      keyPassword System.getenv("MOEIN_KEY_PASSWORD")
-                  }
-              }
-              '''
-              source = source.replace('android {', 'android {\n' + block, 1)
-              source, count = re.subn(r'signingConfig\s+signingConfigs\.debug', 'signingConfig signingConfigs.moeinRelease', source)
-          if count == 0:
-              raise SystemExit('Could not replace generated release debug signing config')
+              signing_line = '\\n            signingConfig signingConfigs.moeinRelease'
+          source = source[:insert_at] + signing_line + source[insert_at:]
+          if 'moeinRelease' not in source:
+              raise SystemExit('Private release signing config was not inserted')
           target.write_text(source)
           print(f'Configured private release signing in {target}')
           PY
