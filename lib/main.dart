@@ -475,7 +475,7 @@ class _RulesTabState extends State<RulesTab> {
       final s = item as Map<String, dynamic>;
       final searchable = [
         s['code'], s['title_fa'], s['summary_fa'], s['reason_fa'],
-        s['description_fa'], s['priority'], s['full_text_fa'], s['status_fa'],
+        s['description_fa'], s['priority'], s['status_fa'],
       ].whereType<Object>().join(' ');
       return normalizedQuery.isEmpty ||
           LegalSearchService.normalize(searchable).contains(normalizedQuery);
