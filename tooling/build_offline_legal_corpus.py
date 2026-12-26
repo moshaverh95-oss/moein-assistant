@@ -139,6 +139,24 @@ def split_articles(text: str, source: dict, retrieved: str) -> list[dict]:
     matches = list(ARTICLE_START.finditer(text))
     documents = []
     if not matches:
+        raw = clean_text(text)
+        if len(raw) < 150:
+            return documents
+        documents.append({
+            "document_id": f"{source['law_id']}:article:واحد",
+            "law_id": source["law_id"],
+            "title_fa": source["title"],
+            "article_number": "واحد",
+            "body_fa": raw,
+            "status_fa": "متن سند تفسیری/قانون تک‌ماده‌ای از بازنشر گردآوری شده؛ برای استناد قطعی با منبع رسمی تطبیق شود.",
+            "source_url": source.get("resolved_url", source["url"]),
+            "official_source_url": source["official"],
+            "enactment_date": source["enactment"],
+            "source_retrieved_at": retrieved,
+            "source_domain": urlparse(source.get("resolved_url", source["url"])).netloc,
+            "document_type": "statute_or_interpretation",
+            "verification": "mirror_text_pending_official_validation",
+        })
         return documents
 
     for index, match in enumerate(matches):
