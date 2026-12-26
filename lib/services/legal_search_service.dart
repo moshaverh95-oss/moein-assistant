@@ -29,6 +29,7 @@ class LegalSearchService {
   Map<String, dynamic>? _standards;
   List<_SearchEntry> _lawIndex = [];
   List<_SearchEntry> _standardIndex = [];
+  Future<void>? _loading;
 
   static String normalize(String value) {
     var s = value
@@ -68,8 +69,13 @@ class LegalSearchService {
     return _matchesNormalized(normalize(query), normalize(fields.whereType<Object>().join(' ')));
   }
 
-  Future<void> _load() async {
-    if (_laws != null && _standards != null) return;
+  Future<void> _load() {
+    if (_laws != null && _standards != null) return Future<void>.value();
+    return _loading ??= _loadData();
+  }
+
+  Future<void> _loadData() async {
+    try {
     final loadedLaws = jsonDecode(
       await rootBundle.loadString('assets/knowledge/legal_sources_fa.json'),
     ) as Map<String, dynamic>;
@@ -103,6 +109,10 @@ class LegalSearchService {
               ].whereType<Object>().join(' ')),
             ))
         .toList(growable: false);
+    } catch (_) {
+      _loading = null;
+      rethrow;
+    }
   }
 
   Future<List<LegalSearchResult>> search(String query, {int limit = 20}) async {
