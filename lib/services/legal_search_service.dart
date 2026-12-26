@@ -15,12 +15,20 @@ class LegalSearchResult {
   final String source;
 }
 
+class _SearchEntry {
+  const _SearchEntry(this.item, this.normalized);
+  final Map<String, dynamic> item;
+  final String normalized;
+}
+
 class LegalSearchService {
   LegalSearchService._();
   static final instance = LegalSearchService._();
 
   Map<String, dynamic>? _laws;
   Map<String, dynamic>? _standards;
+  List<_SearchEntry> _lawIndex = [];
+  List<_SearchEntry> _standardIndex = [];
 
   static String normalize(String value) {
     var s = value
@@ -48,15 +56,16 @@ class LegalSearchService {
     return s.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
-  static bool _matches(String query, Iterable<Object?> fields) {
-    final q = normalize(query);
-    if (q.isEmpty) return false;
-    final haystack = normalize(fields.whereType<Object>().join(' '));
-    if (haystack.contains(q)) return true;
-    final tokens = q.split(' ').where((token) => token.isNotEmpty).toSet();
+  static bool _matchesNormalized(String normalizedQuery, String haystack) {
+    if (normalizedQuery.isEmpty) return false;
+    if (haystack.contains(normalizedQuery)) return true;
+    final tokens = normalizedQuery.split(' ').where((token) => token.isNotEmpty).toSet();
     if (tokens.isEmpty) return false;
-    final matched = tokens.where(haystack.contains).length;
-    return matched == tokens.length;
+    return tokens.every(haystack.contains);
+  }
+
+  static bool _matches(String query, Iterable<Object?> fields) {
+    return _matchesNormalized(normalize(query), normalize(fields.whereType<Object>().join(' ')));
   }
 
   Future<void> _load() async {
@@ -69,6 +78,31 @@ class LegalSearchService {
     ) as Map<String, dynamic>;
     _laws = loadedLaws;
     _standards = loadedStandards;
+
+    final lawDocuments = loadedLaws['documents'] as List<dynamic>? ?? const [];
+    _lawIndex = lawDocuments
+        .whereType<Map<String, dynamic>>()
+        .map((item) => _SearchEntry(
+              item,
+              normalize([
+                item['title_fa'], item['law_id'], item['article_number'],
+                item['body_fa'], item['status_fa'],
+              ].whereType<Object>().join(' ')),
+            ))
+        .toList(growable: false);
+
+    final standardReferences = loadedStandards['references'] as List<dynamic>? ?? const [];
+    _standardIndex = standardReferences
+        .whereType<Map<String, dynamic>>()
+        .map((item) => _SearchEntry(
+              item,
+              normalize([
+                item['code'], item['title_fa'], item['summary_fa'],
+                item['reason_fa'], item['description_fa'], item['full_text_fa'],
+                item['priority'], item['status_fa'],
+              ].whereType<Object>().join(' ')),
+            ))
+        .toList(growable: false);
   }
 
   Future<List<LegalSearchResult>> search(String query, {int limit = 20}) async {
@@ -77,7 +111,6 @@ class LegalSearchService {
     if (q.isEmpty) return const [];
 
     final out = <LegalSearchResult>[];
-    final documents = _laws!['documents'] as List<dynamic>? ?? const [];
     final lawItems = _laws!['priority_laws'] as List<dynamic>? ?? const [];
     for (final item in lawItems) {
       if (item is! Map<String, dynamic>) continue;
@@ -90,8 +123,8 @@ class LegalSearchService {
       ];
       if (_matches(query, fields)) {
         final lawId = item['id']?.toString() ?? '';
-        final articleCount = documents.where((doc) =>
-          doc is Map<String, dynamic> && doc['law_id']?.toString() == lawId
+        final articleCount = _lawIndex.where((entry) =>
+          entry.item['law_id']?.toString() == lawId
         ).length;
         out.add(LegalSearchResult(
           title: item['title_fa']?.toString() ?? 'قانون',
@@ -105,16 +138,9 @@ class LegalSearchService {
     }
 
     // Full-text statute articles are imported by tooling/build_offline_legal_corpus.py.
-    for (final item in documents) {
-      if (item is! Map<String, dynamic>) continue;
-      final fields = <Object?>[
-        item['title_fa'],
-        item['law_id'],
-        item['article_number'],
-        item['body_fa'],
-        item['status_fa'],
-      ];
-      if (_matches(query, fields)) {
+    for (final entry in _lawIndex) {
+      final item = entry.item;
+      if (_matchesNormalized(q, entry.normalized)) {
         final article = item['article_number']?.toString();
         out.add(LegalSearchResult(
           title: article == null || article.isEmpty
@@ -127,19 +153,9 @@ class LegalSearchService {
       }
     }
 
-    final references = _standards!['references'] as List<dynamic>? ?? const [];
-    for (final item in references) {
-      if (item is! Map<String, dynamic>) continue;
-      final fields = <Object?>[
-        item['code'],
-        item['title_fa'],
-        item['summary_fa'],
-        item['reason_fa'],
-        item['description_fa'],
-        item['full_text_fa'],
-        item['priority'],
-      ];
-      if (_matches(query, fields)) {
+    for (final entry in _standardIndex) {
+      final item = entry.item;
+      if (_matchesNormalized(q, entry.normalized)) {
         final detail = item['full_text_fa']?.toString() ??
             item['summary_fa']?.toString() ??
             item['reason_fa']?.toString() ??
