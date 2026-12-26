@@ -96,18 +96,18 @@ class AiService {
     }
   }
 
-  Future<String> _systemPrompt() async {
+  Future<String> _systemPrompt({String legalContext = ''}) async {
     const fallback = 'تو MOEIN، دستیار شخصی فارسی کاربر هستی. دقیق، صادق، مستند و اجرایی پاسخ بده؛ واقعیت، فرض و پیشنهاد را جدا کن؛ ریسک‌ها را روشن بگو؛ ماده قانونی، نرخ یا مهلت را جعل نکن؛ در امور حقوقی و مالیاتی منبع رسمی و تاریخ اعتبار را مطالبه کن؛ اطلاعات محرمانه را افشا نکن.';
     try {
       final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
       final sources = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
       return '$fallback\n\n--- منشور رفتاری بارگذاری‌شده ---\n$rules\n\n--- فهرست اولیه منابع رسمی (صرفاً راهنمای جست‌وجو؛ نه متن قوانین) ---\n$sources';
     } catch (_) {
-      return fallback;
+      return legalContext.isEmpty ? fallback : '$fallback\\n\\n--- نتایج جست‌وجوی محلی مرتبط ---\\n$legalContext';
     }
   }
 
-  Future<String> reply(List<Map<String, String>> history) async {
+  Future<String> reply(List<Map<String, String>> history, {String legalContext = ''}) async {
     final key = (await _storage.read(key: _keyName))?.trim();
     if (key == null || key.isEmpty) {
       return 'اتصال هوش مصنوعی هنوز تنظیم نشده است. از بخش تنظیمات، کلید API خودت را وارد کن؛ بدون کلید نیز امکانات محلی معین فعال می‌مانند.';
@@ -125,7 +125,7 @@ class AiService {
             'messages': [
               {
                 'role': 'system',
-                'content': await _systemPrompt(),
+                'content': await _systemPrompt(legalContext: legalContext),
               },
               ...history,
             ],
