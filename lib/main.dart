@@ -539,7 +539,7 @@ class _RulesTabState extends State<RulesTab> {
       Card(child: ExpansionTile(leading: const Icon(Icons.gavel), initiallyExpanded: true, title: const Text('قوانین اولویت‌دار ایران'),
         subtitle: Text(matchingLaws.length.toString() + ' نتیجه از ' + laws.length.toString() + ' مجموعه اولویت‌دار'),
         children: [
-          const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت مورد تأیید کاربر؛ متن کامل و وضعیت اعتبار مواد باید از منابع رسمی تکمیل و راستی‌آزمایی شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
+          const Padding(padding: EdgeInsets.all(12), child: Text('ترتیب اولویت قوانین؛ تعداد مواد واردشده در بسته آفلاین نمایش داده می‌شود و اعتبار روز هر ماده باید با مرجع رسمی تطبیق شود.', style: TextStyle(fontSize: 12, color: Colors.black54))),
           ...matchingLaws.map((item) {
             final law = item as Map<String, dynamic>;
             final scope = (law['scope_fa'] as List<dynamic>? ?? const []);
