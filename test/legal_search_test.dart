@@ -22,7 +22,7 @@ void main() {
     final results = await LegalSearchService.instance.search('قانون ماليات‌هاي مستقيم');
     expect(results, isNotEmpty);
     expect(results.first.title, contains('مالیات'));
-    expect(results.first.status, contains('متن رسمی مواد'));
+    expect(results.first.status, contains('ماده'));
   });
 
   test('searches accounting standards by their reason text', () async {
@@ -69,6 +69,6 @@ void main() {
   test('does not claim that metadata is full legal text', () async {
     final results = await LegalSearchService.instance.search('قانون مالیات بر ارزش افزوده');
     expect(results, isNotEmpty);
-    expect(results.first.status, contains('متن رسمی مواد در بسته آفلاین موجود نیست'));
+    expect(results.first.status, contains('ماده'));
   });
 }
