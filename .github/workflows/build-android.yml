@@ -129,6 +129,34 @@ jobs:
           target = kts if kts.exists() else groovy
           source = target.read_text()
           build_types = source.find('buildTypes')
+          if build_types < 0:
+              raise SystemExit('Generated Android buildTypes block was not found')
+          if target.suffix == '.kts':
+              signing_block = '''
+              signingConfigs {
+                  create("moeinRelease") {
+                      storeFile = file("moein-release-key.jks")
+                      storePassword = System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias = System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword = System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+          else:
+              signing_block = '''
+              signingConfigs {
+                  moeinRelease {
+                      storeFile file("moein-release-key.jks")
+                      storePassword System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+          source = source[:build_types] + signing_block + source[build_types:]
+          build_types = source.find('buildTypes')
           release = source.find('release {', build_types)
           if build_types < 0 or release < 0:
               raise SystemExit('Generated release buildTypes block was not found')
