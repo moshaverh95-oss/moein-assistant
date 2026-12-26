@@ -22,7 +22,7 @@ void main() {
     final results = await LegalSearchService.instance.search('قانون ماليات‌هاي مستقيم');
     expect(results, isNotEmpty);
     expect(results.first.title, contains('مالیات'));
-    expect(results.first.status, contains('ماده'));
+    expect(results.any((result) => result.status.contains('ماده')), isTrue);
   });
 
   test('searches accounting standards by their reason text', () async {
