@@ -475,7 +475,7 @@ class _RulesTabState extends State<RulesTab> {
       final s = item as Map<String, dynamic>;
       final searchable = [
         s['code'], s['title_fa'], s['summary_fa'], s['reason_fa'],
-        s['description_fa'], s['priority'],
+        s['description_fa'], s['priority'], s['full_text_fa'], s['status_fa'],
       ].whereType<Object>().join(' ');
       return normalizedQuery.isEmpty ||
           LegalSearchService.normalize(searchable).contains(normalizedQuery);
@@ -511,12 +511,17 @@ class _RulesTabState extends State<RulesTab> {
           if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
           if (snapshot.hasError) return Text('جست‌وجو ناموفق بود: ${snapshot.error}');
           final results = snapshot.data ?? const <LegalSearchResult>[];
-          if (results.isEmpty) return const Card(child: ListTile(title: Text('نتیجه‌ای در بسته آفلاین پیدا نشد'), subtitle: Text('متن کامل قوانین هنوز در بسته موجود نیست؛ از منبع رسمی بررسی کن.')));
+          if (results.isEmpty) return const Card(child: ListTile(title: Text('نتیجه‌ای در بسته آفلاین پیدا نشد'), subtitle: Text('عبارت دیگری جست‌وجو کن یا نسخه جاری را از مرجع رسمی بررسی کن.')));
           return Card(child: Column(children: [
-            const ListTile(leading: Icon(Icons.search), title: Text('نتایج جست‌وجوی محلی'), subtitle: Text('این نتایج فراداده و خلاصه‌اند، نه متن رسمی مواد قانونی.')),
+            const ListTile(leading: Icon(Icons.search), title: Text('نتایج جست‌وجوی محلی'), subtitle: Text('متن مواد قانونی و استانداردهای منتخب، در صورت وجود در بسته، از همین‌جا نمایش داده می‌شود.')),
             ...results.map((r) => ListTile(
               title: Text(r.title),
-              subtitle: Text('${r.detail}\n${r.status}\n${r.source}'),
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SelectableText(r.detail, textDirection: TextDirection.rtl),
+                const SizedBox(height: 6),
+                Text(r.status, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                SelectableText(r.source, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11)),
+              ]),
               isThreeLine: true,
             )),
           ]));
@@ -542,7 +547,7 @@ class _RulesTabState extends State<RulesTab> {
             return ExpansionTile(
               leading: CircleAvatar(child: Text(law['priority'].toString())),
               title: Text(law['title_fa'].toString()),
-              subtitle: Text(scope.join('، ')),
+              subtitle: Text('${scope.join('، ')}${(law['article_count'] ?? 0) > 0 ? '\nمتن آفلاین: ${law['article_count']} ماده/بخش' : ''}'),
               children: [
                 if ((law['update_note_fa'] ?? '').toString().isNotEmpty)
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), child: Text(law['update_note_fa'].toString())),
@@ -558,14 +563,41 @@ class _RulesTabState extends State<RulesTab> {
         subtitle: Text(allRefs.length.toString() + ' مرجع استانداردی · راهنمای آفلاین'),
         children: [
           Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 4), child: Text(standards['notice_fa']?.toString() ?? '', style: const TextStyle(fontSize: 12, color: Colors.black54))),
-          ...refs.map((item) { final s = item as Map<String, dynamic>; return ListTile(isThreeLine: true,
-            leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
-            title: Text(s['title_fa'].toString()), subtitle: Text(s['summary_fa'].toString())); }),
+          ...refs.map((item) {
+            final s = item as Map<String, dynamic>;
+            final fullText = s['full_text_fa']?.toString() ?? '';
+            final summary = s['summary_fa']?.toString() ?? s['reason_fa']?.toString() ?? '';
+            final status = s['status_fa']?.toString() ?? '';
+            return ListTile(
+              isThreeLine: true,
+              leading: CircleAvatar(child: FittedBox(child: Text(s['code'].toString(), style: const TextStyle(fontSize: 10)))),
+              title: Text(s['title_fa'].toString()),
+              subtitle: Text('$summary\n$status'),
+              onTap: () => showDialog<void>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: Text('${s['code']} · ${s['title_fa']}'),
+                  content: SizedBox(
+                    width: double.maxFinite,
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        fullText.isNotEmpty ? fullText : (summary + '\n' + status),
+                        textDirection: TextDirection.rtl,
+                      ),
+                    ),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('بستن')),
+                  ],
+                ),
+              ),
+            );
+          }),
           const Divider(),
           const Padding(padding: EdgeInsets.all(12), child: Text('چک‌لیست کنترل‌های کلیدی مدیر مالی', style: TextStyle(fontWeight: FontWeight.bold))),
           ...checks.map((item) => ListTile(dense: true, leading: const Icon(Icons.check_circle_outline, size: 18), title: Text(item.toString()))),
         ])),
-      const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: قوانین کامل ایران و متن رسمی استانداردها در این بسته ذخیره نشده‌اند. این نسخه شامل منشور رفتاری، فهرست مراجع رسمی و خلاصه آموزشی استانداردهای منتخب است؛ برای تصمیم یا ثبت رسمی، متن جاری و لازم‌الاجرا باید از مرجع رسمی بررسی شود.', style: TextStyle(color: Colors.black54))),
+      const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: متن قوانین و استانداردهای منتخب برای جست‌وجوی آفلاین وارد بسته شده است. متن گردآوری‌شده باید از نظر آخرین اصلاحیه، نسخ و وضعیت لازم‌الاجرا بودن با مرجع رسمی تطبیق شود؛ برای تصمیم یا ثبت رسمی، صرفاً به نتیجه جست‌وجو اکتفا نکن.', style: TextStyle(color: Colors.black54))),
     ]);
   });
 }
