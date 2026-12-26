@@ -15,8 +15,8 @@ class LegalSearchService {
   static String normalize(String value) {
     var s = value.replaceAll('ي', 'ی').replaceAll('ى', 'ی').replaceAll('ك', 'ک')
       .replaceAll('\u200c', ' ').replaceAll('\u200f', '').replaceAll('\u200e', '')
-      .replaceAll(RegExp(r'[٠-٩]'), (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x0660 + 0x30))
-      .replaceAll(RegExp(r'[۰-۹]'), (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x06F0 + 0x30));
+      .replaceAllMapped(RegExp(r'[٠-٩]'), (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x0660 + 0x30))
+      .replaceAllMapped(RegExp(r'[۰-۹]'), (m) => String.fromCharCode(m.group(0)!.codeUnitAt(0) - 0x06F0 + 0x30));
     return s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
