@@ -31,6 +31,23 @@ void main() {
     expect(results.any((result) => result.title.contains('صورت جریان‌های نقدی')), isTrue);
   });
 
+
+  test('returns full offline article text by article number', () async {
+    final results = await LegalSearchService.instance.search('ماده ۱۴۷');
+    expect(results, isNotEmpty);
+    expect(
+      results.any((result) =>
+        result.title.contains('ماده 147') && result.detail.length > 100),
+      isTrue,
+    );
+  });
+
+  test('full-text documents retain a source reference', () async {
+    final results = await LegalSearchService.instance.search('هزینه های قابل قبول');
+    expect(results, isNotEmpty);
+    expect(results.any((result) => result.source.startsWith('http')), isTrue);
+  });
+
   test('does not claim that metadata is full legal text', () async {
     final results = await LegalSearchService.instance.search('قانون مالیات بر ارزش افزوده');
     expect(results, isNotEmpty);
