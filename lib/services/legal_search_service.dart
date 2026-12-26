@@ -133,20 +133,22 @@ class LegalSearchService {
         item['summary_fa'],
         item['reason_fa'],
         item['description_fa'],
+        item['full_text_fa'],
         item['priority'],
       ];
       if (_matches(query, fields)) {
-        final detail = item['summary_fa']?.toString() ??
+        final detail = item['full_text_fa']?.toString() ??
+            item['summary_fa']?.toString() ??
             item['reason_fa']?.toString() ??
             item['description_fa']?.toString() ??
             '';
         out.add(LegalSearchResult(
           title: '${item['code'] ?? 'استاندارد'} · ${item['title_fa'] ?? ''}',
           detail: detail,
-          status: 'راهنمای موضوعی؛ متن رسمی و وضعیت لازم‌الاجرا باید از سازمان حسابرسی تطبیق شود.',
-          source: _standards!['maintenance'] is Map
-              ? ((_standards!['maintenance'] as Map)['official_source']?.toString() ?? 'https://audit.org.ir/')
-              : 'https://audit.org.ir/',
+          status: item['status_fa']?.toString() ??
+              'متن استاندارد از نسخه بازنشر وارد شده؛ وضعیت لازم‌الاجرا بودن باید با سازمان حسابرسی تطبیق شود.',
+          source: item['official_source_url']?.toString() ??
+              'https://www.audit.org.ir/WFrmCodificatedStandardView.aspx',
         ));
       }
     }
