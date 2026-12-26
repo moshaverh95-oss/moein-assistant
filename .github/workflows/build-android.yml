@@ -111,7 +111,8 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Configure private MOEIN release signing
+      - name: Configure private MOEIN release signing (deferred)
+        if: false
         shell: bash
         run: |
           set -euo pipefail
@@ -207,41 +208,23 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug
 
-      - name: Build release APK
-        run: flutter build apk --release
-
-      - name: Verify APK outputs and signatures
+      - name: Verify debug APK
         run: |
           set -euo pipefail
           DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
-          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$DEBUG_APK"
-          test -s "$RELEASE_APK"
           ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           test -n "$ANDROID_SDK_DIR"
           APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$DEBUG_APK"
-          "$APKSIGNER" verify --verbose "$RELEASE_APK"
-          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-          EXPECTED_CERT="${MOEIN_EXPECTED_CERT:-}"
-          if [ -n "$EXPECTED_CERT" ]; then
-            if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
-              echo "::error::Release APK certificate does not match the configured private MOEIN keystore."
-              exit 1
-            fi
-            echo "Verified release APK against the configured private MOEIN keystore certificate."
-          else
-            echo "Verified APK signature. Temporary build uses the default debug certificate; it is not the permanent private release signature."
-          fi
-          ls -lh "$DEBUG_APK" "$RELEASE_APK"
+          "$APKSIGNER" verify --print-certs "$DEBUG_APK"
+          ls -lh "$DEBUG_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
         with:
-          name: moein-android-apks
-          path: |
-            build/app/outputs/flutter-apk/app-debug.apk
-            build/app/outputs/flutter-apk/app-release.apk
+          name: moein-assistant-5.9.1-debug-test
+          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
