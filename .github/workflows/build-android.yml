@@ -196,6 +196,29 @@ jobs:
           find "$MODEL_DIR" -maxdepth 1 -type f -printf '%f %s bytes\n'
           rm -f /tmp/moein-persian-gyro.tar.bz2
 
+      - name: Import full-text Iranian legal corpus for offline search
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4
+          python3 tooling/build_offline_legal_corpus.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('assets/knowledge/legal_sources_fa.json')
+          data = json.loads(p.read_text(encoding='utf-8'))
+          docs = data.get('documents', [])
+          required = {'direct_tax', 'vat', 'pos_taxpayers', 'labor', 'social_security'}
+          present = {d.get('law_id') for d in docs}
+          missing = required - present
+          if missing:
+              raise SystemExit(f'Missing required offline legal corpora: {sorted(missing)}')
+          if len(docs) < 400:
+              raise SystemExit(f'Legal corpus is unexpectedly small: {len(docs)} articles')
+          print(f'Validated {len(docs)} offline legal article records')
+          print(f'Corpus size: {p.stat().st_size} bytes')
+          PY
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
