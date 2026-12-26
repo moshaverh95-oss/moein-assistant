@@ -11,7 +11,8 @@ import 'package:shamsi_date/shamsi_date.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import 'services/ai_service.dart';
-import 'services/local_store.dart';\nimport 'services/legal_search_service.dart';
+import 'services/local_store.dart';
+import 'services/legal_search_service.dart';
 import 'services/persian_tts_service.dart';
 
 Future<void> main() async {
@@ -151,7 +152,8 @@ class _ChatPageState extends State<ChatPage> {
     final text = _input.text.trim(); if (text.isEmpty || _busy) return;
     setState(() { _lines.add(_ChatLine(text, true)); _history.add({'role': 'user', 'content': text}); _input.clear(); _busy = true; });
     try {
-      final legalContext = await LegalSearchService.instance.contextFor(text);\n      final answer = await AiService.instance.reply(_history, legalContext: legalContext);
+      final legalContext = await LegalSearchService.instance.contextFor(text);
+      final answer = await AiService.instance.reply(_history, legalContext: legalContext);
       if (!mounted) return;
       setState(() { _lines.add(_ChatLine(answer, false)); _history.add({'role': 'assistant', 'content': answer}); });
       if (_ttsReady) {
