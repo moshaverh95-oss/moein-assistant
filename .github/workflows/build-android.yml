@@ -7,6 +7,9 @@ on:
       - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -107,11 +110,55 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Use temporary default Android debug signing
+      - name: Configure private MOEIN release signing
         shell: bash
         run: |
-          echo "Temporary build requested: skipping the currently invalid private keystore."
-          echo "Flutter's default debug certificate will be used for this APK."
+          set -euo pipefail
+          if [ -z "${MOEIN_KEYSTORE_BASE64}" ] || [ -z "${MOEIN_STORE_PASSWORD}" ] || [ -z "${MOEIN_KEY_ALIAS}" ] || [ -z "${MOEIN_KEY_PASSWORD}" ]; then
+            echo "::error::Private signing secrets are incomplete. Refusing to publish a release APK with a different certificate."
+            exit 1
+          fi
+          printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/moein-release-key.jks
+          test -s android/app/moein-release-key.jks
+          keytool -list -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" -alias "$MOEIN_KEY_ALIAS" -keypass "$MOEIN_KEY_PASSWORD" >/dev/null
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          kts = Path('android/app/build.gradle.kts')
+          groovy = Path('android/app/build.gradle')
+          target = kts if kts.exists() else groovy
+          source = target.read_text()
+          if target.suffix == '.kts':
+              block = '''
+              signingConfigs {
+                  create("moeinRelease") {
+                      storeFile = file("moein-release-key.jks")
+                      storePassword = System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias = System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword = System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+              '''
+              source = source.replace('android {', 'android {\n' + block, 1)
+              source, count = re.subn(r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)', 'signingConfig = signingConfigs.getByName("moeinRelease")', source)
+          else:
+              block = '''
+              signingConfigs {
+                  moeinRelease {
+                      storeFile file("moein-release-key.jks")
+                      storePassword System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+              '''
+              source = source.replace('android {', 'android {\n' + block, 1)
+              source, count = re.subn(r'signingConfig\\s+signingConfigs\\.debug', 'signingConfig signingConfigs.moeinRelease', source)
+          if count == 0:
+              raise SystemExit('Could not replace generated release debug signing config')
+          target.write_text(source)
+          print(f'Configured private release signing in {target}')
+          PY
 
       - name: Download and verify offline Persian Gyro voice model
         shell: bash
