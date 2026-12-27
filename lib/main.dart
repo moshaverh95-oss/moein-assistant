@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -452,9 +453,6 @@ class RulesTab extends StatefulWidget {
 }
 class _RulesTabState extends State<RulesTab> {
   late final Future<Map<String, dynamic>> _data = _load();
-  final _standardSearch = TextEditingController();
-  String _query = '';
-  Future<List<LegalSearchResult>>? _searchFuture;
   Future<Map<String, dynamic>> _load() async {
     final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
     final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
@@ -462,7 +460,6 @@ class _RulesTabState extends State<RulesTab> {
     return {'rules': rules, 'sources': jsonDecode(sourceText) as Map<String, dynamic>,
       'standards': jsonDecode(standardsText) as Map<String, dynamic>};
   }
-  @override void dispose() { _standardSearch.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(future: _data, builder: (context, snapshot) {
     if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('بارگذاری بسته دانش آفلاین ناموفق بود: ' + snapshot.error.toString())));
     if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
@@ -471,71 +468,13 @@ class _RulesTabState extends State<RulesTab> {
     final sources = (sourceData['sources'] as List<dynamic>? ?? const []);
     final standards = snapshot.data!['standards'] as Map<String, dynamic>;
     final allRefs = (standards['references'] as List<dynamic>? ?? const []);
-    final normalizedQuery = LegalSearchService.normalize(_query);
-    final refs = allRefs.where((item) {
-      final s = item as Map<String, dynamic>;
-      final searchable = [
-        s['code'], s['title_fa'], s['summary_fa'], s['reason_fa'],
-        s['description_fa'], s['priority'], s['status_fa'],
-      ].whereType<Object>().join(' ');
-      return normalizedQuery.isEmpty ||
-          LegalSearchService.normalize(searchable).contains(normalizedQuery);
-    }).toList();
+    final refs = allRefs;
     final laws = (sourceData['priority_laws'] as List<dynamic>? ?? const []);
-    final matchingLaws = laws.where((item) {
-      final law = item as Map<String, dynamic>;
-      final searchable = [
-        law['title_fa'], law['id'], law['update_note_fa'],
-        ...(law['scope_fa'] as List<dynamic>? ?? const []),
-        ...(law['related_sources'] as List<dynamic>? ?? const []),
-      ].whereType<Object>().join(' ');
-      return normalizedQuery.isEmpty ||
-          LegalSearchService.normalize(searchable).contains(normalizedQuery);
-    }).toList();
+    final matchingLaws = laws;
     final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
     return ListView(padding: const EdgeInsets.all(12), children: [
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
-      Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: TextField(
-        controller: _standardSearch,
-        onChanged: (v) {
-          setState(() {
-            _query = v;
-            final q = v.trim();
-            _searchFuture = q.isEmpty
-                ? null
-                : LegalSearchService.instance.search(q, limit: 8);
-          });
-        },
-        decoration: const InputDecoration(
-          prefixIcon: Icon(Icons.search),
-          hintText: 'جست‌وجوی آفلاین در قوانین و استانداردها',
-          helperText: 'جست‌وجو روی محتوای همراه برنامه انجام می‌شود و به API نیاز ندارد.',
-          border: OutlineInputBorder(),
-        ),
-      )),
-      FutureBuilder<List<LegalSearchResult>>(
-        future: _searchFuture,
-        builder: (context, snapshot) {
-          if (_query.trim().isEmpty || _searchFuture == null) return const SizedBox.shrink();
-          if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
-          if (snapshot.hasError) return Text('جست‌وجو ناموفق بود: ${snapshot.error}');
-          final results = snapshot.data ?? const <LegalSearchResult>[];
-          if (results.isEmpty) return const Card(child: ListTile(title: Text('نتیجه‌ای در بسته آفلاین پیدا نشد'), subtitle: Text('عبارت دیگری جست‌وجو کن یا نسخه جاری را از مرجع رسمی بررسی کن.')));
-          return Card(child: Column(children: [
-            const ListTile(leading: Icon(Icons.search), title: Text('نتایج جست‌وجوی محلی'), subtitle: Text('متن مواد قانونی و استانداردهای منتخب، در صورت وجود در بسته، از همین‌جا نمایش داده می‌شود.')),
-            ...results.map((r) => ListTile(
-              title: Text(r.title),
-              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SelectableText(r.detail, textDirection: TextDirection.rtl),
-                const SizedBox(height: 6),
-                Text(r.status, textDirection: TextDirection.rtl, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-                SelectableText(r.source, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 11)),
-              ]),
-              isThreeLine: true,
-            )),
-          ]));
-        },
-      ),
+      const _OfflineLegalSearch(),
       Card(child: ExpansionTile(initiallyExpanded: true, leading: const Icon(Icons.rule), title: const Text('منشور رفتاری و تخصصی معین'),
         subtitle: const Text('قواعد پاسخ‌گویی، مالی، حقوقی، برنامه‌ریزی و حریم خصوصی'),
         children: [Padding(padding: const EdgeInsets.all(16), child: SelectableText(rules, textDirection: TextDirection.rtl))])),
@@ -609,6 +548,159 @@ class _RulesTabState extends State<RulesTab> {
       const Padding(padding: EdgeInsets.all(8), child: Text('نکته مهم: متن قوانین و استانداردهای منتخب برای جست‌وجوی آفلاین وارد بسته شده است. متن گردآوری‌شده باید از نظر آخرین اصلاحیه، نسخ و وضعیت لازم‌الاجرا بودن با مرجع رسمی تطبیق شود؛ برای تصمیم یا ثبت رسمی، صرفاً به نتیجه جست‌وجو اکتفا نکن.', style: TextStyle(color: Colors.black54))),
     ]);
   });
+}
+
+
+class _OfflineLegalSearch extends StatefulWidget {
+  const _OfflineLegalSearch();
+  @override
+  State<_OfflineLegalSearch> createState() => _OfflineLegalSearchState();
+}
+
+class _OfflineLegalSearchState extends State<_OfflineLegalSearch> {
+  final _controller = TextEditingController();
+  Timer? _debounce;
+  Future<List<LegalSearchResult>>? _future;
+  String _query = '';
+  bool _searching = false;
+
+  void _onChanged(String value) {
+    _debounce?.cancel();
+    setState(() {
+      _query = value.trim();
+      _future = null;
+      _searching = _query.isNotEmpty;
+    });
+    if (_query.isEmpty) {
+      setState(() => _searching = false);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final query = _query;
+      setState(() {
+        _searching = false;
+        _future = LegalSearchService.instance.search(query, limit: 12);
+      });
+    });
+  }
+
+  void _clear() {
+    _debounce?.cancel();
+    _controller.clear();
+    setState(() {
+      _query = '';
+      _future = null;
+      _searching = false;
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        child: TextField(
+          controller: _controller,
+          textDirection: TextDirection.rtl,
+          textInputAction: TextInputAction.search,
+          autocorrect: false,
+          enableSuggestions: true,
+          onChanged: _onChanged,
+          onSubmitted: (value) {
+            _debounce?.cancel();
+            final query = value.trim();
+            if (query.isEmpty) return;
+            setState(() {
+              _query = query;
+              _searching = false;
+              _future = LegalSearchService.instance.search(query, limit: 12);
+            });
+          },
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText: 'عبارت، شماره ماده یا شماره استاندارد را جست‌وجو کن',
+            helperText: 'جست‌وجوی آفلاین؛ پس از مکث کوتاه انجام می‌شود.',
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'پاک کردن جست‌وجو',
+                    onPressed: _clear,
+                    icon: const Icon(Icons.close),
+                  ),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      if (_searching)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: LinearProgressIndicator(),
+        ),
+      if (_future != null)
+        FutureBuilder<List<LegalSearchResult>>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.all(12),
+                child: LinearProgressIndicator(),
+              );
+            }
+            if (snapshot.hasError) {
+              return Card(child: ListTile(
+                title: const Text('جست‌وجو ناموفق بود'),
+                subtitle: Text(snapshot.error.toString()),
+              ));
+            }
+            final results = snapshot.data ?? const <LegalSearchResult>[];
+            if (results.isEmpty) {
+              return const Card(child: ListTile(
+                title: Text('نتیجه‌ای پیدا نشد'),
+                subtitle: Text('شماره ماده، عنوان قانون یا عبارت کوتاه‌تری را امتحان کن.'),
+              ));
+            }
+            return Card(
+              child: Column(children: [
+                ListTile(
+                  leading: const Icon(Icons.search),
+                  title: Text('${results.length} نتیجه برتر'),
+                  subtitle: const Text('برای خواندن متن کامل، هر نتیجه را باز کن.'),
+                ),
+                ...results.map((r) => ExpansionTile(
+                  title: Text(r.title, textDirection: TextDirection.rtl),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  children: [
+                    SelectableText(r.detail, textDirection: TextDirection.rtl),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(r.status, textDirection: TextDirection.rtl,
+                        style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                    ),
+                    if (r.source.isNotEmpty)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: SelectableText(r.source, textDirection: TextDirection.ltr,
+                          style: const TextStyle(fontSize: 11)),
+                      ),
+                  ],
+                )),
+              ]),
+            );
+          },
+        ),
+      const SizedBox(height: 8),
+    ],
+  );
 }
 
 class _BackupPassphraseDialog extends StatefulWidget {
