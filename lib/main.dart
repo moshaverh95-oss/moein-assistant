@@ -458,8 +458,8 @@ class _RulesTabState extends State<RulesTab> {
       .replaceAll(RegExp(r'[۰-۹]'), (m) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(m[0]!).toString())
       .replaceAll(RegExp(r'[٠-٩]'), (m) => '٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!).toString())
       .replaceAll(RegExp(r'[ـًٌٍَُِّْٰ‌]'), ' ')
-      .replaceAll(RegExp(r'[^\\p{L}\\p{N}]+', unicode: true), ' ')
-      .replaceAll(RegExp(r'\\s+'), ' ')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
     return text;
   }
