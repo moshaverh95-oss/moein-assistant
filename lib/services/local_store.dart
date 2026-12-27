@@ -192,4 +192,89 @@ class LocalStore {
       whereArgs: q.isEmpty ? null : ['%$q%', '%$q%', '%$q%'], orderBy: 'created_at DESC');
     return rows.map((r) => MoeinLetter(id: r['id'] as int, number: r['number'] as String, title: r['title'] as String, category: r['category'] as String, createdAt: DateTime.parse(r['created_at'] as String))).toList();
   }
+
+  /// Creates an authenticated, passphrase-protected backup of all local records
+  /// and the vault key required to decrypt existing vault entries.
+  Future<String> exportEncryptedBackup(String passphrase) async {
+    await initialize();
+    if (passphrase.trim().length < 10) {
+      throw ArgumentError('رمز پشتیبان باید حداقل ۱۰ نویسه باشد.');
+    }
+    final payload = <String, Object?>{
+      'format': 'moein-backup',
+      'version': 1,
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+      'vault_key': await _storage.read(key: _keyName),
+      'vault_items': await _db!.query('vault_items'),
+      'tasks': await _db!.query('tasks'),
+      'letters': await _db!.query('letters'),
+    };
+    final salt = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final kdf = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 150000, bits: 256);
+    final backupKey = await kdf.deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
+    final box = await _cipher.encrypt(utf8.encode(jsonEncode(payload)), secretKey: backupKey);
+    return jsonEncode({
+      'format': 'moein-encrypted-backup',
+      'version': 1,
+      'kdf': 'PBKDF2-HMAC-SHA256-150000',
+      'salt': base64Encode(salt),
+      'nonce': base64Encode(box.nonce),
+      'mac': base64Encode(box.mac.bytes),
+      'ciphertext': base64Encode(box.cipherText),
+    });
+  }
+
+  /// Restores a validated backup. SQLite rows are replaced in one transaction.
+  Future<void> restoreEncryptedBackup(String encoded, String passphrase) async {
+    await initialize();
+    final envelope = jsonDecode(encoded) as Map<String, dynamic>;
+    if (envelope['format'] != 'moein-encrypted-backup' || envelope['version'] != 1) {
+      throw const FormatException('قالب یا نسخه فایل پشتیبان پشتیبانی نمی‌شود.');
+    }
+    final salt = base64Decode(envelope['salt'] as String);
+    final kdf = Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 150000, bits: 256);
+    final backupKey = await kdf.deriveKey(secretKey: SecretKey(utf8.encode(passphrase)), nonce: salt);
+    final box = SecretBox(
+      base64Decode(envelope['ciphertext'] as String),
+      nonce: base64Decode(envelope['nonce'] as String),
+      mac: Mac(base64Decode(envelope['mac'] as String)),
+    );
+    final clear = utf8.decode(await _cipher.decrypt(box, secretKey: backupKey));
+    final payload = jsonDecode(clear) as Map<String, dynamic>;
+    if (payload['format'] != 'moein-backup' || payload['version'] != 1 ||
+        payload['vault_key'] is! String ||
+        payload['vault_items'] is! List || payload['tasks'] is! List || payload['letters'] is! List) {
+      throw const FormatException('ساختار اطلاعات پشتیبان معتبر نیست.');
+    }
+    final restoredKey = payload['vault_key'] as String;
+    if (base64Decode(restoredKey).length != 32) {
+      throw const FormatException('کلید صندوقچه در فایل پشتیبان معتبر نیست.');
+    }
+    final oldKey = await _storage.read(key: _keyName);
+    try {
+      await _storage.write(key: _keyName, value: restoredKey);
+      await _db!.transaction((txn) async {
+        await txn.delete('vault_items');
+        await txn.delete('tasks');
+        await txn.delete('letters');
+        for (final row in payload['vault_items'] as List) {
+          await txn.insert('vault_items', Map<String, Object?>.from(row as Map));
+        }
+        for (final row in payload['tasks'] as List) {
+          await txn.insert('tasks', Map<String, Object?>.from(row as Map));
+        }
+        for (final row in payload['letters'] as List) {
+          await txn.insert('letters', Map<String, Object?>.from(row as Map));
+        }
+      });
+      _key = SecretKey(base64Decode(restoredKey));
+    } catch (_) {
+      if (oldKey == null) {
+        await _storage.delete(key: _keyName);
+      } else {
+        await _storage.write(key: _keyName, value: oldKey);
+      }
+      rethrow;
+    }
+  }
 }

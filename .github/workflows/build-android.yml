@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - release/5.9.1
     tags:
       - 'v*'
   pull_request:
@@ -110,11 +111,72 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Use temporary default Android debug signing
+      - name: Configure private MOEIN release signing (deferred)
+        if: false
         shell: bash
         run: |
-          echo "Temporary build requested: skipping the currently invalid private keystore."
-          echo "Flutter's default debug certificate will be used for this APK."
+          set -euo pipefail
+          if [ -z "${MOEIN_KEYSTORE_BASE64}" ] || [ -z "${MOEIN_STORE_PASSWORD}" ] || [ -z "${MOEIN_KEY_ALIAS}" ] || [ -z "${MOEIN_KEY_PASSWORD}" ]; then
+            echo "::error::Private signing secrets are incomplete. Refusing to publish a release APK with a different certificate."
+            exit 1
+          fi
+          printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/moein-release-key.jks
+          test -s android/app/moein-release-key.jks
+          keytool -list -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" || { echo "::error::The private keystore could not be opened with MOEIN_STORE_PASSWORD."; exit 1; }
+          echo "Private keystore password validated; proceeding to Gradle signing."
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          kts = Path('android/app/build.gradle.kts')
+          groovy = Path('android/app/build.gradle')
+          target = kts if kts.exists() else groovy
+          source = target.read_text()
+          build_types = source.find('buildTypes')
+          if build_types < 0:
+              raise SystemExit('Generated Android buildTypes block was not found')
+          if target.suffix == '.kts':
+              signing_block = '''
+              signingConfigs {
+                  create("moeinRelease") {
+                      storeFile = file("moein-release-key.jks")
+                      storePassword = System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias = System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword = System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+          else:
+              signing_block = '''
+              signingConfigs {
+                  moeinRelease {
+                      storeFile file("moein-release-key.jks")
+                      storePassword System.getenv("MOEIN_STORE_PASSWORD")
+                      keyAlias System.getenv("MOEIN_KEY_ALIAS")
+                      keyPassword System.getenv("MOEIN_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+          source = source[:build_types] + signing_block + source[build_types:]
+          build_types = source.find('buildTypes')
+          release = source.find('release {', build_types)
+          if build_types < 0 or release < 0:
+              raise SystemExit('Generated release buildTypes block was not found')
+          source = re.sub(r'^\s*signingConfig\s*=.*$', '', source, flags=re.M)
+          source = re.sub(r'^\s*signingConfig\s+.*$', '', source, flags=re.M)
+          release = source.find('release {', source.find('buildTypes'))
+          insert_at = release + len('release {')
+          if target.suffix == '.kts':
+              signing_line = '\n            signingConfig = signingConfigs.getByName("moeinRelease")'
+          else:
+              signing_line = '\n            signingConfig signingConfigs.moeinRelease'
+          source = source[:insert_at] + signing_line + source[insert_at:]
+          if 'moeinRelease' not in source:
+              raise SystemExit('Private release signing config was not inserted')
+          target.write_text(source)
+          print(f'Configured private release signing in {target}')
+          PY
 
       - name: Download and verify offline Persian Gyro voice model
         shell: bash
@@ -134,6 +196,29 @@ jobs:
           find "$MODEL_DIR" -maxdepth 1 -type f -printf '%f %s bytes\n'
           rm -f /tmp/moein-persian-gyro.tar.bz2
 
+      - name: Import full-text Iranian legal corpus for offline search
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check requests beautifulsoup4
+          python3 tooling/build_offline_legal_corpus.py
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('assets/knowledge/legal_sources_fa.json')
+          data = json.loads(p.read_text(encoding='utf-8'))
+          docs = data.get('documents', [])
+          required = {'direct_tax', 'vat', 'pos_taxpayers', 'labor', 'social_security'}
+          present = {d.get('law_id') for d in docs}
+          missing = required - present
+          if missing:
+              raise SystemExit(f'Missing required offline legal corpora: {sorted(missing)}')
+          if len(docs) < 400:
+              raise SystemExit(f'Legal corpus is unexpectedly small: {len(docs)} articles')
+          print(f'Validated {len(docs)} offline legal article records')
+          print(f'Corpus size: {p.stat().st_size} bytes')
+          PY
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
@@ -146,41 +231,23 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug
 
-      - name: Build release APK
-        run: flutter build apk --release
-
-      - name: Verify APK outputs and signatures
+      - name: Verify debug APK
         run: |
           set -euo pipefail
           DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
-          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$DEBUG_APK"
-          test -s "$RELEASE_APK"
           ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           test -n "$ANDROID_SDK_DIR"
           APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$DEBUG_APK"
-          "$APKSIGNER" verify --verbose "$RELEASE_APK"
-          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-          EXPECTED_CERT="${MOEIN_EXPECTED_CERT:-}"
-          if [ -n "$EXPECTED_CERT" ]; then
-            if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
-              echo "::error::Release APK certificate does not match the configured private MOEIN keystore."
-              exit 1
-            fi
-            echo "Verified release APK against the configured private MOEIN keystore certificate."
-          else
-            echo "Verified APK signature. Temporary build uses the default debug certificate; it is not the permanent private release signature."
-          fi
-          ls -lh "$DEBUG_APK" "$RELEASE_APK"
+          "$APKSIGNER" verify --print-certs "$DEBUG_APK"
+          ls -lh "$DEBUG_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
         with:
-          name: moein-android-apks
-          path: |
-            build/app/outputs/flutter-apk/app-debug.apk
-            build/app/outputs/flutter-apk/app-release.apk
+          name: moein-assistant-5.9.1-debug-test
+          path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 14
