@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -447,7 +448,36 @@ class RulesTab extends StatefulWidget {
 class _RulesTabState extends State<RulesTab> {
   late final Future<Map<String, dynamic>> _data = _load();
   final _standardSearch = TextEditingController();
+  Timer? _searchDebounce;
   String _query = '';
+
+  String _normalizeSearch(String value) {
+    var text = value.toLowerCase()
+      .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+      .replaceAll('ۀ', 'ه').replaceAll('ة', 'ه')
+      .replaceAll(RegExp(r'[۰-۹]'), (m) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(m[0]!).toString())
+      .replaceAll(RegExp(r'[٠-٩]'), (m) => '٠١٢٣٤٥٦٧٨٩'.indexOf(m[0]!).toString())
+      .replaceAll(RegExp(r'[ـًٌٍَُِّْٰ‌]'), ' ')
+      .replaceAll(RegExp(r'[^\\p{L}\\p{N}]+', unicode: true), ' ')
+      .replaceAll(RegExp(r'\\s+'), ' ')
+      .trim();
+    return text;
+  }
+
+  bool _matchesAllTerms(String query, String searchable) {
+    final q = _normalizeSearch(query);
+    if (q.isEmpty) return true;
+    final terms = q.split(' ').where((term) => term.length > 1).toList();
+    final haystack = _normalizeSearch(searchable);
+    return terms.isNotEmpty && terms.every(haystack.contains);
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 140), () {
+      if (mounted) setState(() => _query = value);
+    });
+  }
   Future<Map<String, dynamic>> _load() async {
     final rules = await rootBundle.loadString('assets/knowledge/assistant_rules_fa.md');
     final sourceText = await rootBundle.loadString('assets/knowledge/legal_sources_fa.json');
@@ -455,7 +485,7 @@ class _RulesTabState extends State<RulesTab> {
     return {'rules': rules, 'sources': jsonDecode(sourceText) as Map<String, dynamic>,
       'standards': jsonDecode(standardsText) as Map<String, dynamic>};
   }
-  @override void dispose() { _standardSearch.dispose(); super.dispose(); }
+  @override void dispose() { _searchDebounce?.cancel(); _standardSearch.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(future: _data, builder: (context, snapshot) {
     if (snapshot.hasError) return Center(child: Padding(padding: const EdgeInsets.all(20), child: Text('بارگذاری بسته دانش آفلاین ناموفق بود: ' + snapshot.error.toString())));
     if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
@@ -466,25 +496,24 @@ class _RulesTabState extends State<RulesTab> {
     final allRefs = (standards['references'] as List<dynamic>? ?? const []);
     final refs = allRefs.where((item) {
       final s = item as Map<String, dynamic>;
-      final q = _query.trim().toLowerCase();
-      return q.isEmpty || (s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString()).toLowerCase().contains(q);
+      final searchable = s['code'].toString() + ' ' + s['title_fa'].toString() + ' ' + s['summary_fa'].toString();
+      return _matchesAllTerms(_query, searchable);
     }).toList();
     final laws = (sourceData['priority_laws'] as List<dynamic>? ?? const []);
     final matchingLaws = laws.where((item) {
       final law = item as Map<String, dynamic>;
       final searchable = [
-        law['title_fa'], law['id'], law['update_note_fa'],
+        law['title_fa'], law['id'],
         ...(law['scope_fa'] as List<dynamic>? ?? const []),
-        ...(law['related_sources'] as List<dynamic>? ?? const []),
       ].whereType<Object>().join(' ').toLowerCase();
-      return _query.trim().isEmpty || searchable.contains(_query.trim().toLowerCase());
+      return _matchesAllTerms(_query, searchable);
     }).toList();
     final checks = (standards['control_checklist_fa'] as List<dynamic>? ?? const []);
     return ListView(padding: const EdgeInsets.all(12), children: [
       const Card(child: ListTile(leading: Icon(Icons.offline_bolt, color: Color(0xFF3977E8)), title: Text('بسته دانش محلی معین'), subtitle: Text('این محتوا همراه برنامه نصب می‌شود و بدون اینترنت قابل مشاهده است.'))),
       Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: TextField(
         controller: _standardSearch,
-        onChanged: (v) => setState(() => _query = v),
+        onChanged: _onSearchChanged,
         decoration: const InputDecoration(
           prefixIcon: Icon(Icons.search),
           hintText: 'جست‌وجوی آفلاین در قوانین و استانداردها',
