@@ -88,6 +88,10 @@ class LegalSearchService {
     final lawDocuments = loadedLaws['documents'] as List<dynamic>? ?? const [];
     _lawIndex = lawDocuments
         .whereType<Map<String, dynamic>>()
+        // Never index copied/mirror text as legal authority. Only corpus entries
+        // explicitly verified against an official primary source are searchable.
+        .where((item) => item['verification'] == 'official_verified' &&
+            (item['official_source_url']?.toString().startsWith('https://') ?? false))
         .map((item) => _SearchEntry(
               item,
               normalize([
@@ -182,15 +186,25 @@ class LegalSearchService {
       }
     }
 
-    // Put exact title/article-number hits ahead of documents that merely cite
-    // the same number or phrase somewhere in their body text.
-    out.sort((a, b) {
-      final aTitle = _matches(query, [a.title]);
-      final bTitle = _matches(query, [b.title]);
-      if (aTitle == bTitle) return 0;
-      return aTitle ? -1 : 1;
-    });
-    return out.take(limit).toList();
+    // Relevance ranking: require every meaningful query token to occur in the
+    // title or content, then strongly prefer title/phrase/article-number hits.
+    int score(LegalSearchResult result) {
+      final title = normalize(result.title);
+      final detail = normalize(result.detail);
+      final all = '$title $detail';
+      if (q.isEmpty || !q.split(' ').every((token) => all.contains(token))) return -1;
+      var value = title.contains(q) ? 1000 : 0;
+      for (final token in q.split(' ').where((t) => t.length > 1)) {
+        if (title.contains(token)) value += 20;
+        else if (detail.contains(token)) value += 3;
+      }
+      if (detail.contains(q)) value += 80;
+      return value;
+    }
+    final ranked = out.map((item) => (item: item, score: score(item)))
+        .where((item) => item.score >= 0).toList()
+      ..sort((a, b) => b.score.compareTo(a.score));
+    return ranked.take(limit).map((item) => item.item).toList();
   }
 
   Future<String> contextFor(String query) async {
