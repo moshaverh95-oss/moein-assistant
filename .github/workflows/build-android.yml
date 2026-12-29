@@ -125,7 +125,7 @@ jobs:
           import base64, os, re
           raw = os.environ["MOEIN_KEYSTORE_BASE64"]
           raw = re.sub(r"^data:.*?;base64,", "", raw.strip(), flags=re.I)
-          compact = re.sub(r"\\s+", "", raw)
+          compact = re.sub(r"\s+", "", raw)
           compact += "=" * ((4 - len(compact) % 4) % 4)
           try:
               blob = base64.b64decode(compact, validate=True)
@@ -145,7 +145,7 @@ jobs:
           else:
               raise SystemExit("Decoded file does not have a recognized JKS or PKCS12 keystore header; re-export the original keystore and update MOEIN_KEYSTORE_BASE64.")
           with open(os.environ["GITHUB_ENV"], "a") as env:
-              env.write("MOEIN_KEYSTORE_TYPE=" + kind + "\\n")
+              env.write("MOEIN_KEYSTORE_TYPE=" + kind + "\n")
           print("Decoded keystore container:", kind, "| bytes:", len(blob))
           PY
           test -s android/app/moein-release-key.jks
