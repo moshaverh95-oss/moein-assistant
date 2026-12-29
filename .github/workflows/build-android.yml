@@ -119,10 +119,38 @@ jobs:
             echo "::error::Private signing secrets are incomplete. Refusing to publish a release APK with a different certificate."
             exit 1
           fi
-          printf '%s' "$MOEIN_KEYSTORE_BASE64" | base64 --decode > android/app/moein-release-key.jks
+          # Normalize common GitHub-secret formatting, decode strictly, and detect
+          # the actual keystore container without printing secret material.
+          python3 - <<'PY'
+          import base64, os, re
+          raw = os.environ["MOEIN_KEYSTORE_BASE64"]
+          raw = re.sub(r"^data:.*?;base64,", "", raw.strip(), flags=re.I)
+          compact = re.sub(r"\\s+", "", raw)
+          compact += "=" * ((4 - len(compact) % 4) % 4)
+          try:
+              blob = base64.b64decode(compact, validate=True)
+          except Exception:
+              try:
+                  blob = base64.urlsafe_b64decode(compact)
+              except Exception as exc:
+                  raise SystemExit("MOEIN_KEYSTORE_BASE64 is not valid base64; replace this GitHub secret with a fresh base64 export.") from exc
+          if len(blob) < 128:
+              raise SystemExit("Decoded keystore is unexpectedly small; MOEIN_KEYSTORE_BASE64 is likely truncated or incorrectly encoded.")
+          out = "android/app/moein-release-key.jks"
+          open(out, "wb").write(blob)
+          if blob.startswith(bytes.fromhex("feedfeed")):
+              kind = "JKS"
+          elif blob.startswith(bytes.fromhex("3082")) or blob.startswith(bytes.fromhex("3081")) or blob.startswith(bytes.fromhex("3080")):
+              kind = "PKCS12"
+          else:
+              raise SystemExit("Decoded file does not have a recognized JKS or PKCS12 keystore header; re-export the original keystore and update MOEIN_KEYSTORE_BASE64.")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write("MOEIN_KEYSTORE_TYPE=" + kind + "\\n")
+          print("Decoded keystore container:", kind, "| bytes:", len(blob))
+          PY
           test -s android/app/moein-release-key.jks
-          keytool -list -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" || { echo "::error::The private keystore could not be opened with MOEIN_STORE_PASSWORD."; exit 1; }
-          echo "Private keystore password validated; proceeding to Gradle signing."
+          keytool -list -storetype "$MOEIN_KEYSTORE_TYPE" -keystore android/app/moein-release-key.jks -storepass "$MOEIN_STORE_PASSWORD" >/dev/null || { echo "::error::Keystore container was recognized but Java could not open it. Check MOEIN_STORE_PASSWORD and replace the keystore secret if the file is damaged."; exit 1; }
+          echo "Private keystore container and store password validated; proceeding to Gradle signing."
           python3 - <<'PY'
           from pathlib import Path
           import re
