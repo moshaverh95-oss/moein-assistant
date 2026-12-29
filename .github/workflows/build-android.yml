@@ -111,8 +111,7 @@ jobs:
           p.write_text(s)
           PY
 
-      - name: Configure private MOEIN release signing (deferred)
-        if: false
+      - name: Configure private MOEIN release signing
         shell: bash
         run: |
           set -euo pipefail
@@ -196,27 +195,20 @@ jobs:
           find "$MODEL_DIR" -maxdepth 1 -type f -printf '%f %s bytes\n'
           rm -f /tmp/moein-persian-gyro.tar.bz2
 
-      - name: Import full-text Iranian legal corpus for offline search
+      - name: Validate official-only legal corpus
         shell: bash
         run: |
-          set -euo pipefail
-          python3 -m pip install --disable-pip-version-check requests beautifulsoup4
-          python3 tooling/build_offline_legal_corpus.py
           python3 - <<'PY'
           import json
           from pathlib import Path
           p = Path('assets/knowledge/legal_sources_fa.json')
           data = json.loads(p.read_text(encoding='utf-8'))
           docs = data.get('documents', [])
-          required = {'direct_tax', 'vat', 'pos_taxpayers', 'labor', 'social_security'}
-          present = {d.get('law_id') for d in docs}
-          missing = required - present
-          if missing:
-              raise SystemExit(f'Missing required offline legal corpora: {sorted(missing)}')
-          if len(docs) < 400:
-              raise SystemExit(f'Legal corpus is unexpectedly small: {len(docs)} articles')
-          print(f'Validated {len(docs)} offline legal article records')
-          print(f'Corpus size: {p.stat().st_size} bytes')
+          unverified = [d.get('document_id', '?') for d in docs if d.get('verification') != 'official_verified' or not str(d.get('official_source_url', '')).startswith('https://')]
+          if unverified:
+              raise SystemExit('Refusing to package unofficial/unverified legal text: ' + ', '.join(unverified[:10]))
+          print(f'Official verified legal article records: {len(docs)}')
+          print('No unofficial legal text will be packaged.')
           PY
 
       - name: Install Flutter dependencies
@@ -231,23 +223,38 @@ jobs:
       - name: Build debug APK
         run: flutter build apk --debug
 
-      - name: Verify debug APK
+      - name: Build privately signed release APK
+        run: flutter build apk --release
+
+      - name: Verify APK signatures and release certificate
+        shell: bash
         run: |
           set -euo pipefail
           DEBUG_APK="build/app/outputs/flutter-apk/app-debug.apk"
+          RELEASE_APK="build/app/outputs/flutter-apk/app-release.apk"
           test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
           ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
           test -n "$ANDROID_SDK_DIR"
           APKSIGNER="$(find "$ANDROID_SDK_DIR/build-tools" -type f -name apksigner | sort -V | tail -n1)"
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose "$DEBUG_APK"
-          "$APKSIGNER" verify --print-certs "$DEBUG_APK"
-          ls -lh "$DEBUG_APK"
+          "$APKSIGNER" verify --verbose "$RELEASE_APK"
+          ACTUAL_CERT="$("$APKSIGNER" verify --print-certs "$RELEASE_APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+          EXPECTED_CERT="336a832c49c3f7b9a652186a3df8e40ccca56445700a940dd4947f496a986432"
+          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release APK certificate does not match the approved MOEIN certificate."
+            exit 1
+          fi
+          echo "Verified approved MOEIN release certificate: $ACTUAL_CERT"
+          ls -lh "$DEBUG_APK" "$RELEASE_APK"
 
       - name: Upload installable APKs
         uses: actions/upload-artifact@v4
         with:
-          name: moein-assistant-5.9.1-debug-test
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: moein-assistant-5.9.1-signed-apks
+          path: |
+            build/app/outputs/flutter-apk/app-debug.apk
+            build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
